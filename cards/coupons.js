@@ -1292,6 +1292,8 @@ const COUPON_WORTH = {
     'aromathai': 1500,
     'aromathai day spa': 1500,
     'aroma thai': 1500,
+    'makemytrip': 1500,
+    'make my trip': 1500,
 };
 
 function getCouponWorth(category) {
