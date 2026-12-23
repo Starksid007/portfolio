@@ -4,6 +4,13 @@
 // through its ToUnicode / Encoding tables. Characters missing from the subset are
 // drawn with a fallback font (an installed copy of the same font when the app can
 // supply one, else the closest built-in font) and reported as warnings.
+//
+// Scanned pages (pictures of text) have no text or font to reuse. Their text is read
+// in the browser and an edit is rebuilt from the page's own scanned letters and written
+// back into the scan picture (scan.js, scan/*.py). The scan parts load only when needed.
+//
+// Signatures the user places are pictures (see sign.js). On a scanned page one can be blended into the scan
+// (the same Python code); anywhere else it is drawn on top of the page, see-through around the ink.
 import * as mupdf from "./lib/mupdf.js";
 export { mupdf };
 
@@ -213,11 +220,55 @@ function scanSpans(page, pno) {
   });
 }
 
+// A page is treated as a possible scan when one picture covers a good part of it at text-scan
+// resolution (the Python side makes the final call with the same rule).
+function looksScanned(page) {
+  const b = page.getBounds(), area = Math.max((b[2] - b[0]) * (b[3] - b[1]), 1);
+  let hit = false;
+  try {
+    const st = page.toStructuredText("preserve-images");
+    st.walk({ onImageBlock(bbox, transform, image) {
+      const w = image.getWidth(), h = image.getHeight();
+      if (w < 200 || h < 200) return;
+      const x0 = Math.max(bbox[0], b[0]), y0 = Math.max(bbox[1], b[1]), x1 = Math.min(bbox[2], b[2]), y1 = Math.min(bbox[3], b[3]);
+      if (x1 <= x0 || y1 <= y0 || (x1 - x0) * (y1 - y0) < 0.2 * area) return;
+      const bw = bbox[2] - bbox[0], bh = bbox[3] - bbox[1];
+      if (Math.max(w, h) / Math.max(bw, bh, 1) >= 0.9) hit = true;
+    } });
+    st.destroy?.();
+  } catch (e) { hit = false; }
+  return hit;
+}
+// Invisible text (the hidden layer of a "searchable" scan) is not what the reader sees, so it is never offered
+// for editing: the picture above it is. -> test for a span, by where its first letter starts.
+function hiddenText(page) {
+  const at = new Set(), key = (x, y) => Math.round(x * 2) + "," + Math.round(y * 2);
+  const add = (text, ctm) => text.walk({ showGlyph(font, trm) {
+    const x = trm[4] * ctm[0] + trm[5] * ctm[2] + ctm[4], y = trm[4] * ctm[1] + trm[5] * ctm[3] + ctm[5];
+    at.add(key(x, y)); } });
+  try {
+    const dev = new mupdf.Device({ ignoreText: add, fillText(text, ctm, cs, color, alpha) { if (alpha === 0) add(text, ctm); } });
+    page.run(dev, mupdf.Matrix.identity); dev.close(); dev.destroy?.();
+  } catch (e) { return () => false; }
+  return s => { const [x, y] = s.origin;
+    for (const dx of [-0.5, 0, 0.5]) for (const dy of [-0.5, 0, 0.5]) if (at.has(key(x + dx, y + dy))) return true;
+    return false; };
+}
+const centreIn = (b, rects) => { const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+  return rects.some(r => r[0] <= cx && cx <= r[2] && r[1] <= cy && cy <= r[3]); };
+
 // ---------------------------------------------------------------- editor
 export class Editor {
   // fontProvider: async (postscriptName) => Uint8Array | {data, index} | null   (optional)
-  constructor(bytes, name = "document.pdf", { fontProvider = null } = {}) {
+  // scan: async () => ScanService (see scan.js), created on first use   (optional; without it scans are not editable)
+  constructor(bytes, name = "document.pdf", { fontProvider = null, scan = null } = {}) {
     this.name = name; this.original = new Uint8Array(bytes); this.fontProvider = fontProvider;
+    this._scanFactory = scan; this._scanSvc = null;
+    this.scanPages = new Set();   // pages that look like scans and have not been ruled out
+    this.scanInfo = new Map();    // page -> {status: "ok", lines, editable, kind, fonts, installed} | {status: "error", message}
+    this.scanIds = new Map();     // page -> ids of its scanned lines, in reading order
+    this.prov = new Map();        // scanned line id -> where the letters of its edit came from
+    this._reading = new Map(); this._scanCache = null;
     const doc = mupdf.Document.openDocument(this.original, "application/pdf");
     if (doc.needsPassword()) { doc.destroy?.(); throw new Error("Password-protected PDFs are not supported"); }
     if (!doc.isPDF()) { doc.destroy?.(); throw new Error("Not a PDF file"); }
@@ -229,12 +280,18 @@ export class Editor {
       const fl = pageFontObjects(p.getObject());
       for (const f of fl) if (!this.fonts.has(f.num)) this.fonts.set(f.num, new PdfFont(f.dict, f.num));
       this.pageFonts.push(fl.map(f => f.num));
-      const sp = scanSpans(p, i);
+      let sp = scanSpans(p, i);
+      if (scan && looksScanned(p)) {
+        this.scanPages.add(i);
+        if (sp.length) { const hidden = hiddenText(p); sp = sp.filter(s => !hidden(s)); }
+      }
       for (const s of sp) { s.fontNum = this._matchFont(s); this.spans.set(s.id, s); }
       this.pageSpans.push(sp.map(s => s.id));
       p.destroy?.();
     }
     this.doc = doc; this.edits = new Map(); this.history = []; this.warnings = new Map();
+    // history holds [span id, previous text | null] and [{sig: id}, previous signature | null]
+    this.sigs = new Map(); this.sigNotes = new Map(); this._sigN = 0;
     this.fallbackCache = new Map(); this._queue = Promise.resolve();
   }
 
@@ -251,16 +308,77 @@ export class Editor {
     return best;
   }
 
+  // ---- scanned pages
+  // The reader is shared by every document the app opens and holds one at a time: `doc` is this editor's turn.
+  async _scan() {
+    if (!this._scanSvc) this._scanSvc = (async () => { const svc = await this._scanFactory(); this._scanDoc = await svc.open(this.original); return svc; })();
+    return this._scanSvc;
+  }
+  // Read a scanned page (a few seconds, once). Resolves to its scanInfo, or null for an ordinary page.
+  readScan(pno) {
+    if (!this.scanPages.has(pno)) return Promise.resolve(null);
+    if (this.scanInfo.has(pno)) return Promise.resolve(this.scanInfo.get(pno));
+    if (!this._reading.has(pno)) this._reading.set(pno, this._readScan(pno).finally(() => this._reading.delete(pno)));
+    return this._reading.get(pno);
+  }
+  async _readScan(pno) {
+    let r;
+    try {
+      const svc = await this._scan();
+      r = await svc.read(this._scanDoc, pno, this.pageSpans[pno].map(id => this.spans.get(id).bbox));
+    } catch (e) {
+      const info = { status: "error", message: e.message || String(e) };
+      this.scanInfo.set(pno, info); this.scanIds.set(pno, []);
+      return info;
+    }
+    if (!r.scan) { this.scanPages.delete(pno); return null; }
+    // hidden text under a scan (a "searchable" scan) is not what the reader sees: the picture is edited instead
+    if (r.hidden.length) this.pageSpans[pno] = this.pageSpans[pno].filter(id => this.edits.has(id) || !centreIn(this.spans.get(id).bbox, r.hidden));
+    const ids = [];
+    for (const l of r.lines) {
+      const id = `${pno}:scan:${l.idx}`;
+      this.spans.set(id, { id, page: pno, text: l.text, font: l.font, size: l.size, flags: l.bold ? 16 : 0, color: l.color,
+        bbox: l.vbbox, origin: [l.vbbox[0], l.vbbox[3]], dir: [1, 0], chars: [], fontNum: 0,
+        scan: { idx: l.idx, ok: l.ok, reason: l.reason, hand: !!l.hand } });
+      ids.push(id);
+    }
+    this.scanIds.set(pno, ids);
+    const info = { status: "ok", lines: ids.length, editable: r.lines.filter(l => l.ok).length, kind: r.kind, fonts: r.fonts, installed: r.installed };
+    this.scanInfo.set(pno, info);
+    return info;
+  }
+  // Installed fonts became available: match the scanned pages again with them. Edits are kept where still possible;
+  // `this.dropped` lists the texts of edits that had to be given up (their line is no longer editable).
+  async rereadScans(provider) {
+    this.dropped = [];
+    if (!this._scanFactory || !this.scanPages.size) return false;
+    const svc = await this._scan();
+    if (!(await svc.useFonts(provider))) return false;
+    return this._serial(async () => {
+      const pages = [...this.scanInfo.keys()];
+      for (const pno of pages) { this.scanInfo.delete(pno); for (const id of this.scanIds.get(pno) || []) if (!this.edits.has(id)) this.spans.delete(id); }
+      for (const pno of pages) await this.readScan(pno);
+      for (const id of [...this.edits.keys()]) { const s = this.spans.get(id);
+        if (s.scan && (!(this.scanIds.get(s.page) || []).includes(id) || !s.scan.ok)) { this.dropped.push(this.edits.get(id)); this.edits.delete(id); } }
+      this.history = this.history.filter(([id]) => typeof id === "object" || (this.spans.has(id) && (!this.spans.get(id).scan || this.spans.get(id).scan.ok)));
+      this._scanCache = null;
+      await this._rebuild();
+      return true;
+    });
+  }
+
   fontStatus(s) {
+    if (s.scan) return "ok";
     if (!s.fontNum) return "font not found in page resources";
     const f = this.fonts.get(s.fontNum); return f.usable ? "ok" : f.reason;
   }
 
   spanList(pno) {
-    return this.pageSpans[pno].map(id => { const s = this.spans.get(id);
+    return [...this.pageSpans[pno], ...(this.scanIds.get(pno) || [])].map(id => { const s = this.spans.get(id);
       return { id, page: s.page, text: s.text, font: s.font, size: s.size, flags: s.flags, color: s.color, bbox: s.bbox,
                origin: s.origin, dir: s.dir, edited: this.edits.has(id) ? this.edits.get(id) : null,
-               warning: this.warnings.get(id) || null, native: this.fontStatus(s) }; });
+               warning: this.warnings.get(id) || null, native: this.fontStatus(s),
+               ...(s.scan ? { scan: true, editable: s.scan.ok, reason: s.scan.reason, hand: s.scan.hand, prov: this.prov.get(id) || null } : {}) }; });
   }
 
   missingChars(id, text) {
@@ -287,6 +405,12 @@ export class Editor {
   }
 
   async check(id, text) {
+    const sp = this.spans.get(id);
+    if (sp.scan) {   // which letters are real scanned letters, which would be simulated, and whether the text fits
+      const svc = await this._scan();
+      return { scan: true, native: true, missing: [], fallback: null, installed: !!this.scanInfo.get(sp.page)?.installed,
+               ...(await svc.preview(this._scanDoc, sp.page, sp.scan.idx, text)) };
+    }
     const r = this.missingChars(id, text);
     if (!r.missing.length && r.native) return { ...r, fallback: null };
     const fb = await this._fallback(this.spans.get(id));
@@ -296,29 +420,84 @@ export class Editor {
   // All mutations run strictly one after another, and a failed rebuild rolls back.
   _serial(fn) { const run = this._queue.then(fn, fn); this._queue = run.catch(() => {}); return run; }
   async _mutate(change) {
-    const edits = new Map(this.edits), history = this.history.slice();
+    const edits = new Map(this.edits), history = this.history.slice(), sigs = new Map(this.sigs);
     const page = change();
     if (page === null) return null;
     try { await this._rebuild(); return page; }
-    catch (e) { this.edits = edits; this.history = history; throw e; }
+    catch (e) { this.edits = edits; this.history = history; this.sigs = sigs; await this._rebuild().catch(() => {}); throw e; }
+  }
+
+  // ---- signatures the user places (a picture of their own signature: uploaded, drawn or typed)
+  signList(pno) {
+    const scan = this.scanPages.has(pno) && this.scanInfo.get(pno)?.status !== "error";   // "match the scan" is offered here
+    return [...this.sigs.values()].filter(s => s.page === pno).map(s => ({ id: s.id, page: s.page, cx: s.cx, cy: s.cy, w: s.w, h: s.h,
+      angle: s.angle, match: s.match, scan, note: this.sigNotes.get(s.id) || null }));
+  }
+  signPng(id) { return this.sigs.get(id).png; }
+  // Add (id null: needs page, png, cx, cy, w), change (any of cx, cy, w, angle, match) or remove ({remove: true}).
+  // Sizes are page points as the reader sees the page; the height follows the picture's shape. -> {id, page}
+  signSet(id, f = {}) {
+    return this._serial(async () => {
+      const page = await this._mutate(() => {
+        const old = id ? this.sigs.get(id) : null;
+        if (id && !old) throw new Error("unknown signature " + id);
+        let now = null;
+        if (f.remove) now = null;
+        else if (!old) {
+          let w = 0, h = 0;
+          try { const img = new mupdf.Image(f.png); w = img.getWidth(); h = img.getHeight(); img.destroy?.(); } catch (e) { w = 0; }
+          if (!(f.page >= 0 && f.page < this.pageCount) || w < 2 || h < 2) throw new Error("that picture cannot be used as a signature");
+          id = "sig" + (this._sigN + 1);
+          now = { id, page: f.page, png: f.png, ratio: h / w, angle: 0, match: true, seed: this._sigN + 1 };
+        } else now = { ...old };
+        if (now) {
+          for (const k of ["cx", "cy", "w", "angle"]) if (k in f) now[k] = +f[k];
+          if ("match" in f) now.match = !!f.match;
+          if (![now.cx, now.cy, now.w, now.angle].every(Number.isFinite)) throw new Error("a signature needs a place and a size");
+          const [pw, ph] = this.pageSizes[now.page];
+          now.w = Math.min(Math.max(now.w, 8), 2 * pw); now.h = now.w * now.ratio;
+          now.cx = Math.min(Math.max(now.cx, 0), pw); now.cy = Math.min(Math.max(now.cy, 0), ph);
+          if (!old) this._sigN++;
+        }
+        this.history.push([{ sig: id }, old || null]);
+        if (now) this.sigs.set(id, now); else this.sigs.delete(id);
+        return (now || old).page;
+      });
+      return { id, page };
+    });
   }
   setEdit(id, text) {
-    return this._serial(() => this._mutate(() => {
+    return this._serial(async () => {
+      const s = this.spans.get(id);
+      if (s && s.scan && s.scan.ok && text !== s.text) {      // text on a scan cannot push its neighbours aside
+        const pv = await (await this._scan()).preview(this._scanDoc, s.page, s.scan.idx, text), fit = pv.fit;
+        if (pv.hand && (pv.lack || []).length) throw new Error(`Only the changed part of the word is written anew, and ${pv.lack.map(w => `'${w}'`).join(", ")} ${pv.lack.length === 1 ? "is" : "are"} not written on ${pv.lack.length === 1 ? "its" : "their"} own anywhere on this page in this handwriting. The rest of the word is not rewritten to get it done, so the line is left as it is.`);
+        if (pv.hand && pv.unavailable.length) throw new Error(`${pv.unavailable.map(w => `'${w}'`).join(", ")} ${pv.unavailable.length === 1 ? "is" : "are"} not written anywhere on this page in this handwriting. In the browser a handwritten word can only be the same word taken from elsewhere on the page, or be changed inside with letters that are written on their own on the page.`);
+        if (fit) throw new Error(`the new text is longer than the free space and ${fit}. Text on a scanned page cannot push other text aside, so shorten it.`);
+      }
+      return this._mutate(() => {
       if (!this.spans.has(id)) throw new Error("unknown text " + id);
+      const sc = this.spans.get(id).scan;
+      if (sc && !sc.ok) throw new Error("this line cannot be edited: " + sc.reason);
       this.history.push([id, this.edits.has(id) ? this.edits.get(id) : null]);
       if (text === this.spans.get(id).text) this.edits.delete(id); else this.edits.set(id, text);
       return this.spans.get(id).page;
-    }));
+    }); });
   }
   revert(id) {
-    return this._serial(() => this._mutate(() => {
-      this.history.push([id, this.edits.get(id) ?? null]); this.edits.delete(id); return this.spans.get(id).page;
-    }));
+    return this._serial(() => !this.edits.has(id) ? this.spans.get(id).page      // nothing to take back: no step to undo either
+      : this._mutate(() => { this.history.push([id, this.edits.get(id)]); this.edits.delete(id); return this.spans.get(id).page; }));
   }
   undo() {
     return this._serial(() => this._mutate(() => {
       const h = this.history.pop(); if (!h) return null;
-      const [id, prev] = h; if (prev === null) this.edits.delete(id); else this.edits.set(id, prev);
+      const [id, prev] = h;
+      if (typeof id === "object") {          // a signature was added, changed or removed
+        const cur = this.sigs.get(id.sig);
+        if (prev === null) this.sigs.delete(id.sig); else this.sigs.set(id.sig, prev);
+        return (prev || cur).page;
+      }
+      if (prev === null) this.edits.delete(id); else this.edits.set(id, prev);
       return this.spans.get(id).page;
     }));
   }
@@ -327,17 +506,67 @@ export class Editor {
   clearFallbacks() { for (const f of this.fallbackCache.values()) f.font.destroy?.(); this.fallbackCache.clear(); }
 
   async _rebuild() {
-    const byPage = new Map();
-    for (const [id, t] of this.edits) { const s = this.spans.get(id); if (!byPage.has(s.page)) byPage.set(s.page, []); byPage.get(s.page).push([s, t]); }
+    const byPage = new Map(), scanEdits = {};
+    for (const [id, t] of this.edits) { const s = this.spans.get(id);
+      if (s.scan) { (scanEdits[s.page] ||= {})[s.scan.idx] = t; continue; }
+      if (!byPage.has(s.page)) byPage.set(s.page, []); byPage.get(s.page).push([s, t]); }
+    // scanned lines first: Python rewrites the scan pictures and hands back the PDF, with object numbers unchanged,
+    // so the digital edits below apply to it exactly as they would to the original
+    // a signature on a scanned page can be made to look scanned with the page: it goes into the picture too
+    const stamps = {}, onTop = [], notes = new Map();
+    for (const s of this.sigs.values()) {
+      const info = s.match && this.scanPages.has(s.page) ? await this.readScan(s.page).catch(() => null) : null;
+      if (info && info.status === "ok") (stamps[s.page] ||= []).push({ id: s.id, png: s.png, cx: s.cx, cy: s.cy, w: s.w, h: s.h, angle: s.angle, seed: s.seed });
+      else onTop.push(s);
+    }
+    let base = this.original, scanRes = { warnings: {}, prov: {}, failed: {} };
+    const key = JSON.stringify([scanEdits, Object.values(stamps).flat().map(s => [s.id, s.cx, s.cy, s.w, s.angle])]);
+    if (key !== "[{},[]]") {
+      if (!this._scanCache || this._scanCache.key !== key) { const svc = await this._scan(); this._scanCache = { key, ...(await svc.apply(this._scanDoc, scanEdits, stamps)) }; }
+      base = this._scanCache.pdf; scanRes = this._scanCache;
+    } else this._scanCache = null;
+    for (const [id, why] of Object.entries(scanRes.failed || {})) {
+      notes.set(id, `It could not be matched to the scan (${why}), so it was placed on top as it is.`); onTop.push(this.sigs.get(id)); }
     // resolve fallback fonts first (may be async)
     const fbs = new Map();
     for (const items of byPage.values()) for (const [s, t] of items) {
       const r = this.missingChars(s.id, t); if (!r.native || r.missing.length) fbs.set(s.id, await this._fallback(s));
     }
-    const doc = mupdf.Document.openDocument(this.original, "application/pdf");
-    this.warnings = new Map();
-    for (const [pno, items] of byPage) this._applyPage(doc, pno, items, fbs);
-    this.doc.destroy?.(); this.doc = doc;
+    const doc = mupdf.Document.openDocument(base, "application/pdf");
+    this.warnings = new Map(Object.entries(scanRes.warnings)); this.prov = new Map(Object.entries(scanRes.prov));
+    try {
+      for (const [pno, items] of byPage) this._applyPage(doc, pno, items, fbs);
+      for (const s of onTop) this._placeSign(doc, s);
+    } catch (e) { doc.destroy?.(); throw e; }
+    this.doc.destroy?.(); this.doc = doc; this.sigNotes = notes;
+  }
+
+  _resources(doc, pobj) {
+    let res = pobj.get("Resources");
+    if (res.isNull()) { res = pobj.getInheritable("Resources"); res = res.isNull() ? doc.newDictionary() : doc.addObject(res.resolve()); pobj.put("Resources", res); }
+    return res.resolve();
+  }
+  // Add drawing commands after everything the page already draws, shielded from whatever state the page leaves behind.
+  _append(doc, pobj, ops) {
+    const old = pobj.get("Contents"), arr = doc.newArray();
+    arr.push(doc.addStream("q\n", {}));
+    if (old.isArray()) for (let i = 0; i < old.length; i++) arr.push(old.get(i)); else if (!old.isNull()) arr.push(old);
+    arr.push(doc.addStream("\nQ\n", {}));
+    arr.push(doc.addStream("q " + ops + " Q\n", {}));
+    pobj.put("Contents", arr);
+  }
+  // Draw a signature picture on top of the page as it is (see-through around the ink), turned about its centre.
+  _placeSign(doc, s) {
+    const page = doc.loadPage(s.page), pobj = page.getObject(), inv = mupdf.Matrix.invert(page.getTransform());
+    const res = this._resources(doc, pobj);
+    let xo = res.get("XObject"); if (xo.isNull()) { res.put("XObject", doc.newDictionary()); xo = res.get("XObject"); }
+    const img = new mupdf.Image(s.png), name = "AkiSig" + s.seed;
+    xo.resolve().put(name, doc.addImage(img)); img.destroy?.();
+    // the picture's unit square (y up) -> the page as the reader sees it (y down) -> the page's own coordinates
+    const t = s.angle * Math.PI / 180, c = Math.cos(t), n = Math.sin(t), w = s.w, h = s.h;
+    const m = mupdf.Matrix.concat([c * w, n * w, n * h, -c * h, s.cx - c * w / 2 - n * h / 2, s.cy - n * w / 2 + c * h / 2], inv);
+    this._append(doc, pobj, `${m.map(fmt).join(" ")} cm /${name} Do`);
+    page.destroy?.();
   }
 
   _applyPage(doc, pno, items, fbs) {
@@ -348,10 +577,7 @@ export class Editor {
     }
     page.applyRedactions(false, mupdf.PDFPage.REDACT_IMAGE_NONE, mupdf.PDFPage.REDACT_LINE_ART_NONE, mupdf.PDFPage.REDACT_TEXT_REMOVE);
     const ctm = page.getTransform(), inv = mupdf.Matrix.invert(ctm);
-    const pobj = page.getObject();
-    let res = pobj.get("Resources");
-    if (res.isNull()) { res = pobj.getInheritable("Resources"); res = res.isNull() ? doc.newDictionary() : doc.addObject(res.resolve()); pobj.put("Resources", res); }
-    res = res.resolve();
+    const pobj = page.getObject(), res = this._resources(doc, pobj);
     let fdict = res.get("Font"); if (fdict.isNull()) { res.put("Font", doc.newDictionary()); fdict = res.get("Font"); }
     fdict = fdict.resolve();
     const ops = [], fbRefs = new Map();
@@ -385,14 +611,7 @@ export class Editor {
       if (missing.size) this.warnings.set(s.id, `Characters '${[...missing].sort().join("")}' are not available in the original PDF font; drawn with ${fb.label}.`);
       else if (!native) this.warnings.set(s.id, `Original font could not be reused (${this.fontStatus(s)}); drawn with ${fb ? fb.label : "a fallback font"}.`);
     }
-    if (ops.length) {
-      const old = pobj.get("Contents"), arr = doc.newArray();
-      arr.push(doc.addStream("q\n", {}));
-      if (old.isArray()) for (let i = 0; i < old.length; i++) arr.push(old.get(i)); else if (!old.isNull()) arr.push(old);
-      arr.push(doc.addStream("\nQ\n", {}));
-      arr.push(doc.addStream("q " + ops.join("\n") + " Q\n", {}));
-      pobj.put("Contents", arr);
-    }
+    if (ops.length) this._append(doc, pobj, ops.join("\n"));
     page.destroy?.();
   }
 
@@ -402,7 +621,15 @@ export class Editor {
     const png = pix.asPNG().slice(); pix.destroy?.(); page.destroy?.(); return png;
   }
 
-  save() { const buf = this.doc.saveToBuffer("garbage=compact,compress"); const out = buf.asUint8Array().slice(); buf.destroy?.(); return out; }
+  // Compacting renumbers the objects of the document it is run on, which would break the open document for
+  // the next render or the next download: it is done on a copy.
+  save() {
+    const plain = this.doc.saveToBuffer(""), copy = mupdf.Document.openDocument(plain.asUint8Array().slice(), "application/pdf");
+    plain.destroy?.();
+    const buf = copy.saveToBuffer("garbage=compact,compress"), out = buf.asUint8Array().slice();
+    buf.destroy?.(); copy.destroy?.();
+    return out;
+  }
 
-  close() { this.clearFallbacks(); this.doc.destroy?.(); }
+  close() { this.clearFallbacks(); this.doc.destroy?.(); }   // the scan service is shared between documents: the app owns it
 }

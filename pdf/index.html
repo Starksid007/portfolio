@@ -36,6 +36,16 @@
   .span.warn { outline:1.5px dashed var(--warn); }
   .span.sel { outline:2px solid var(--accent); }
   .span.match { background:rgba(250,204,21,.45); }
+  .span.locked { cursor:not-allowed; }
+  .show .span.locked, .span.locked:hover { background:rgba(107,114,128,.16); }
+  .span.locked:hover, .span.locked.sel { outline:1.5px solid #9ca3af; }
+  .page .chip { position:absolute; top:-20px; right:0; font-size:11px; line-height:16px; color:var(--muted); background:#fff;
+                border:1px solid var(--line); border-radius:9px; padding:0 8px; white-space:nowrap; max-width:80%;
+                overflow:hidden; text-overflow:ellipsis; }
+  .page .chip.busy { color:var(--accent); border-color:var(--accent); }
+  .page .chip.err { color:var(--warn); border-color:var(--warn); cursor:pointer; }
+  .page .reading { position:absolute; top:14px; left:50%; transform:translateX(-50%); z-index:4; background:#111827; color:#fff;
+                   padding:7px 14px; border-radius:8px; font-size:13px; opacity:.92; max-width:90%; text-align:center; }
   .editbox { position:absolute; z-index:5; border:2px solid var(--accent); background:#fff;
              padding:0 2px; margin:0; outline:none; white-space:pre; box-shadow:0 2px 10px rgba(0,0,0,.2);
              border-radius:2px; color:#000; }
@@ -85,6 +95,7 @@
     <option value="0.75">75%</option><option value="1">100%</option><option value="1.25" selected>125%</option>
     <option value="1.5">150%</option><option value="2">200%</option><option value="3">300%</option>
   </select>
+  <button id="signBtn" disabled title="Add your signature to a page">Sign</button>
   <button id="undoBtn" disabled title="Undo (Cmd/Ctrl+Z)">Undo</button>
   <button id="dlBtn" class="primary" disabled>Download PDF</button>
 </header>
@@ -97,15 +108,16 @@
     <div id="pages"></div>
   </div>
   <aside>
-    <h2>Selected text</h2>
-    <div id="selInfo" class="muted">Click any text on the page to edit it.<br><br>
-      <kbd>Enter</kbd> apply &nbsp; <kbd>Esc</kbd> cancel &nbsp; <kbd>Tab</kbd> next line</div>
+    <h2 id="selTitle">Selected text</h2>
+    <div id="selInfo" class="muted">Click any text on the page to edit it. Scanned pages work too: their text is read in your browser first.<br><br>
+      <kbd>Enter</kbd> apply &nbsp; <kbd>Esc</kbd> cancel &nbsp; <kbd>Tab</kbd> next line<br><br>
+      <b>Sign</b> adds your signature: draw it, type it or upload a picture of it, then click the page.</div>
     <div id="fontPanel"></div>
     <h2>Edits <span id="editCount" class="muted"></span></h2>
     <div id="edits" class="muted">No edits yet.</div>
   </aside>
 </main>
-<footer>Runs locally in your browser. Built on <a href="https://mupdf.com" target="_blank" rel="noopener">MuPDF</a> (AGPL-3.0). <a href="https://github.com/" id="srcLink" target="_blank" rel="noopener">Source</a></footer>
+<footer>Runs locally in your browser. Built on <a href="https://mupdf.com" target="_blank" rel="noopener">MuPDF</a> (AGPL-3.0); scanned pages use Pyodide, PyMuPDF and Tesseract. <a href="https://github.com/" id="srcLink" target="_blank" rel="noopener">Source</a></footer>
 <div id="toast"></div>
 <script type="module" src="app.js"></script>
 </body>
