@@ -158,8 +158,9 @@ What to know:
   the limits go too.
 - **A PDF that opens freely but is limited** is unlocked only with the password that set the limits.
 - **The pages are not touched.** Text, pictures, links and bookmarks are what they were; nothing is drawn
-  again. The copy is checked before you get it: it must open without a password, have every page and read
-  as the original did, or nothing is made.
+  again. The copy is checked before you get it: it must open without a password, have every page, and
+  every part of the original (each page's content, picture, font, attachment) must be in it exactly as it
+  was read with the password, or nothing is made.
 - **A digitally signed PDF** no longer validates as signed once it is unlocked (a note says so): keep the
   original as well.
 - **The password is not kept.** It is cleared from the page once it has worked, and neither it nor the PDF
@@ -193,7 +194,10 @@ A scanned page is a picture, so there is no text or font in the file to reuse. T
 2. Every printed letter on the page is measured: its place, size, tilt, darkness and how soft its edges are.
 3. An edit is rebuilt from the page's own scanned letters. Letters you did not change are not touched at all.
    Changed letters are copied from elsewhere on the same page, in the same style, so sharpness, tilt and
-   grain are the real ones.
+   grain are the real ones. "The same style" is measured on the ink, not taken from a font name: a letter
+   must be as heavy (stroke width within about 13%) and as tall as the letters it will stand beside, and
+   where two lines have letters in common those letters must look alike. A bold total gets a bold 8, not the
+   regular 8 two lines above it.
 4. The result is written back into the scan picture itself (on a JPEG scan as small patches placed exactly
    over the edited letters, so the rest of the picture is not compressed a second time). Nothing outside the
    edited line changes: an edit that would not fit in its place is refused.
@@ -201,6 +205,11 @@ A scanned page is a picture, so there is no text or font in the file to reuse. T
 What the side panel tells you while you type:
 
 - **Green**: every letter you typed exists on this page in that style. The result matches the rest of the page.
+- **Grey note, "made as heavy as the letters beside it"**: the page has that letter, but only in another weight
+  (a regular 8 for a bold total). The real letter is used and its strokes are made heavier or lighter, by a
+  fraction of a pixel, until they measure what its new neighbours measure. How much heavier, wider and taller
+  is learned from letters that the page prints in both weights, and the change is first tried on those: it is
+  used only if they come out like the real ones. Otherwise the letter is simulated (next point).
 - **Orange, "simulated"**: a letter is not printed anywhere on this page in that style (for example a bold Q).
   It is drawn from a font and blurred, tilted and grained to match. It can look slightly cleaner than the
   real letters, so check it at 300% zoom. In Chrome and Edge, **Use my installed fonts** lets the editor use
@@ -211,6 +220,11 @@ What the side panel tells you while you type:
 Lines shown in grey cannot be edited (hover or click for the reason): text that touches a ruled line, sits
 under a stamp, could not be separated cleanly from the background, or was probably misread (the letter
 shapes on the page do not look like the text that recognition reported, for example a 9 read as an 8).
+One sign read wrongly (a currency sign the reader does not know, a bullet) does not lock a line whose letters
+and digits were all read right: a grey note names it, and it stays exactly as printed unless you change it.
+
+A PDF that holds only a picture of a page is handled this way too, even when the picture was made from a
+digital document and looks perfectly sharp: there is no text in such a file to edit.
 
 ### Handwriting
 

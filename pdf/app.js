@@ -324,9 +324,14 @@ function renderCheck(r) {
     if (r.unavailable.length) notes.push(`${list(r.unavailable)} can't be drawn: ${one(r.unavailable) ? "it is" : "they are"} not printed anywhere on this page and not in the matched font.`);
     if (r.simulated.length) notes.push(`${list(r.simulated)} ${one(r.simulated) ? "is" : "are"} not printed anywhere on this page in this style. ${one(r.simulated) ? "It" : "They"} will be simulated to match the scan and can look slightly cleaner than the real letters.`);
     if (r.fit) notes.push(`The new text is longer than the free space and ${esc(r.fit)}. It can't be applied like this: text on a scanned page cannot push other text aside, so shorten it.`);
-    const used = r.moved + r.page;
-    box.innerHTML = notes.length ? notes.map(n => `<div class="note warn">${n}</div>`).join("")
-      : `<div class="note ok">Every letter is a real scanned letter from this page${used ? `: ${r.kept ? r.kept + " stay untouched, " : ""}${used} ${used === 1 ? "is" : "are"} re-used from the scan` : ""}. The result will match the rest of the page.</div>`;
+    const used = r.moved + r.page, heavy = r.weighed || [];
+    const count = [r.kept ? `${r.kept} ${r.kept === 1 ? "stays" : "stay"} untouched` : "", used ? `${used} ${used === 1 ? "is" : "are"} re-used from the scan` : ""].filter(Boolean).join(", ");
+    // a letter the page only has in another weight: a real one is used, made as heavy as its neighbours, and said so
+    const made = heavy.length ? `<div class="note info">${list(heavy)} ${one(heavy) ? "is" : "are"} not printed anywhere on this page in the weight of this line. ${one(heavy) ? "A real one" : "Real ones"} from this page ${one(heavy) ? "is" : "are"} used and made as heavy as the letters beside ${one(heavy) ? "it" : "them"}.</div>` : "";
+    // one sign the reader got wrong does not lock the line: it is said, and the sign is left as printed
+    const odd = (r.unsure || []).length ? `<div class="note info">One sign in this line, shown here as ${list(r.unsure)}, could not be read with certainty. It stays exactly as it is printed unless you change it.</div>` : "";
+    box.innerHTML = notes.length ? notes.map(n => `<div class="note warn">${n}</div>`).join("") + made + odd
+      : `<div class="note ok">Every letter is a real scanned letter from this page${count ? ": " + count : ""}. The result will match the rest of the page.</div>` + made + odd;
     return renderFontPanel(r);
   }
   if (!r.native) box.innerHTML = `<div class="note warn">This PDF's font can't be reused for new text, so it will be drawn with <b>${esc(r.fallback)}</b>.</div>`;
@@ -440,6 +445,7 @@ function provText(p) {
   if (p.untouched) parts.push(`${p.untouched} untouched`);
   if (p.moved) parts.push(`${p.moved} moved`);
   if (p.page) parts.push(`${p.page} copied from this page`);
+  if (p.weighed && p.weighed.length) parts.push(`${p.weighed.join(" ")} taken from this page and made as heavy as the letters beside ${p.weighed.length === 1 ? "it" : "them"}`);
   if (p.joined) parts.push(`${p.joined} put together from parts of other words`);
   if (p.simulated.length) parts.push(`${p.simulated.length} simulated (${p.simulated.join(" ")})`);
   if (p.missing.length) parts.push(`${p.missing.length} not drawn (${p.missing.join(" ")})`);

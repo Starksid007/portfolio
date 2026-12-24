@@ -1,7 +1,7 @@
 // The Python side of scanned-page editing: boots Pyodide with numpy and PyMuPDF, loads the scan modules
 // (scan/*.py, the same files the desktop editor uses) and exposes them as plain functions.
 // Used inside the scan worker in the browser, and directly by the headless test.
-const FILES = ["scancore.py", "handcore.py", "scanpdf.py", "fontindex.py", "scanweb.py"];
+const FILES = ["scancore.py", "handcore.py", "scanpdf.py", "fontindex.py", "shrinkpdf.py", "scanweb.py"];
 
 export async function bootScanPy({ loadPyodide, indexURL, readText }) {
   const py = await loadPyodide({ indexURL });
@@ -29,6 +29,12 @@ export async function bootScanPy({ loadPyodide, indexURL, readText }) {
         py.FS.writeFile(`/sig/${st.id}.png`, png); return { ...st, file: `/sig/${st.id}.png` }; });
       const r = JSON.parse(m.apply(JSON.stringify(edits), JSON.stringify(meta))); r.pdf = py.FS.readFile("/out.pdf"); return r;
     },
+    // Compress a PDF (scan/shrinkpdf.py). tell(done, total) is called while pictures are worked on.
+    shrinkOpen(bytes, name, tell) { py.FS.writeFile("/shrink.pdf", bytes); return JSON.parse(m.shrink_open(name, tell || null)); },
+    shrinkSize(level) { return JSON.parse(m.shrink_size(level)); },
+    shrinkPdf(level) { m.shrink_pdf(level); const pdf = py.FS.readFile("/shrink_out.pdf"); py.FS.unlink("/shrink_out.pdf"); return { pdf }; },
+    shrinkPreview(level, page) { m.shrink_preview(level, page); const jpg = py.FS.readFile("/shrink.jpg"); py.FS.unlink("/shrink.jpg"); return { jpg }; },
+    shrinkDrop() { m.shrink_drop(); return {}; },
   };
 }
 

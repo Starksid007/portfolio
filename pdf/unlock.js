@@ -91,7 +91,7 @@ export function unlockPdf(file, host, opts = {}) {
       if (!f || reading || trying || acting) return;
       if (!isPdf(f)) { say(`${f.name || "That file"} is not a PDF.`); return; }
       const mine = ++gen;
-      reading = true; info = null; result = null; $(".pw").value = ""; say("");
+      reading = true; info = null; result = null; $(".pw").value = ""; hide(); say("");
       $(".fname").textContent = f.name || "document.pdf"; $(".facts").textContent = ""; state(); tell();
       try {
         const r = await host.load(f);
@@ -118,7 +118,7 @@ export function unlockPdf(file, host, opts = {}) {
       try { got = await host.unlock(typed); } catch (e) { why = e.message; }
       if (closed || mine !== gen) return;
       trying = false; result = got;
-      if (got) $(".pw").value = "";      // the password has done its work: it is not left on the page
+      if (got) { $(".pw").value = ""; hide(); }      // the password has done its work: it is not left on the page
       else say(/not right/.test(why) ? "That password is not right for this PDF. Nothing was changed." : "That did not work: " + why);
       state(); tell();
       if (!got) { $(".pw").focus({ preventScroll: true }); $(".pw").select(); }
@@ -127,6 +127,7 @@ export function unlockPdf(file, host, opts = {}) {
     $(".pw").oninput = () => { say(""); state(); };
     $(".pw").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); unlock(); } };
     $(".show").onchange = e => { $(".pw").type = e.target.checked ? "text" : "password"; };
+    function hide() { $(".show").checked = false; $(".pw").type = "password"; }      // the next password typed is not readable until asked for
     $(".name").oninput = () => { named = true; };
     const act = which => async () => {
       if (!result) return;

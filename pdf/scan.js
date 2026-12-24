@@ -68,6 +68,7 @@ function workerBackend() {
     w.onmessage = ev => {
       const d = ev.data;
       if ("ready" in d) return d.ready ? res() : rej(new Error("the scanned-page reader could not start: " + d.error));
+      if ("progress" in d) return void api.onProgress?.(...d.progress);
       const p = waiting.get(d.id); if (!p) return; waiting.delete(d.id);
       d.ok ? p.res(d.result) : p.rej(new Error(d.error));
     };
@@ -79,7 +80,7 @@ function workerBackend() {
     if (fail) return rej(fail);
     const id = ++seq; waiting.set(id, { res, rej }); w.postMessage({ id, fn, args }, transfer);
   }));
-  return {
+  const api = {
     open: bytes => { const copy = bytes.slice(); return call("open", [copy], [copy.buffer]); },
     fonts: files => call("fonts", [files]),
     prepare: pno => call("prepare", [pno]),
@@ -87,7 +88,15 @@ function workerBackend() {
     preview: (pno, idx, text) => call("preview", [pno, idx, text]),
     apply: (edits, stamps = {}) => call("apply", [edits, stamps]),
     dispose: () => w.terminate(),
+    // compress a PDF (scan/shrinkpdf.py); onProgress(done, total) is called while its pictures are worked on
+    onProgress: null,
+    shrinkOpen: (bytes, name) => { const copy = bytes.slice(); return call("shrinkOpen", [copy, name], [copy.buffer]); },
+    shrinkSize: level => call("shrinkSize", [level]),
+    shrinkPdf: level => call("shrinkPdf", [level]),
+    shrinkPreview: (level, page) => call("shrinkPreview", [level, page]),
+    shrinkDrop: () => call("shrinkDrop", []),
   };
+  return api;
 }
 
 // tesseract.js blocks -> flat word list ({text, bbox, conf 0..100, line}); shared with the headless test

@@ -13,9 +13,10 @@ self.onmessage = async ev => {
   const { id, fn, args } = ev.data;
   try {
     const api = await ready;
+    if (fn === "shrinkOpen") args[2] = (done, total) => self.postMessage({ progress: [done, total] });
     const result = api[fn](...args);
     const transfer = [];
-    for (const k of ["png", "pdf"]) if (result && result[k] instanceof Uint8Array) transfer.push(result[k].buffer);
+    for (const k of ["png", "pdf", "jpg"]) if (result && result[k] instanceof Uint8Array) transfer.push(result[k].buffer);
     self.postMessage({ id, ok: true, result }, transfer);
   } catch (e) {
     self.postMessage({ id, ok: false, error: pyMessage(e) });
