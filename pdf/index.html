@@ -9,12 +9,9 @@
           --accent:#2563eb; --ok:#15803d; --warn:#b45309; --hl:rgba(37,99,235,.10); }
   * { box-sizing:border-box; }
   body { margin:0; font:14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-         color:var(--ink); background:var(--bg); height:100vh; display:flex; flex-direction:column; }
+         color:var(--ink); background:var(--bg); height:100vh; height:100dvh; display:flex; flex-direction:column; }
   header { display:flex; align-items:center; gap:10px; padding:8px 14px; background:var(--panel);
            border-bottom:1px solid var(--line); flex-wrap:wrap; white-space:nowrap; }
-  @media (max-width: 900px) { main { flex-direction:column; } aside { width:auto; max-height:38vh; border-left:0; border-top:1px solid var(--line); }
-    #viewer { padding:14px; } header h1 { display:none; } #find { width:120px; } }
-  header h1 { font-size:15px; margin:0 10px 0 0; font-weight:600; }
   #fname { color:var(--muted); max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .sp { flex:1; }
   button, select, input[type=search] { font:inherit; border:1px solid var(--line); background:#fff;
@@ -79,44 +76,89 @@
   #loading { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted); }
   footer { font-size:11px; color:var(--muted); padding:4px 14px; background:var(--panel); border-top:1px solid var(--line); }
   footer a { color:inherit; }
+
+  /* ---- layout: the navigation on the left, one page (Edit PDF or a tool) beside it */
+  #app { flex:1; display:flex; min-height:0; }
+  #nav { width:196px; flex:none; display:flex; flex-direction:column; gap:2px; padding:12px 10px; background:var(--panel); border-right:1px solid var(--line); }
+  #nav .brand { font-size:15px; font-weight:600; padding:2px 10px 12px; }
+  #nav button { border:0; background:none; text-align:left; width:100%; padding:8px 10px; }
+  #nav button:hover:not(:disabled) { background:#f3f4f6; }
+  #nav button.on { background:#eff6ff; color:var(--accent); font-weight:600; }
+  #nav .private { margin-top:auto; padding:10px; font-size:12px; color:var(--muted); }
+  .pane { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; }
+  .pane.tool { display:block; overflow:auto; }
+  .pane[hidden] { display:none; }
+  #pane-edit:not(.has-doc) .doc-only { display:none; }      /* nothing to find, sign or download until a PDF is open */
+  aside summary { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:16px 0 8px; cursor:pointer; user-select:none; }
+  aside details[open] summary { margin-bottom:10px; }
+  @media (max-width: 900px) {
+    #app { flex-direction:column; }
+    #nav { width:auto; flex-direction:row; gap:4px; padding:6px 8px; border-right:0; border-bottom:1px solid var(--line); overflow-x:auto; }
+    #nav .brand, #nav .private { display:none; }
+    #nav button { width:auto; white-space:nowrap; padding:6px 10px; }
+    main { flex-direction:column; } aside { width:auto; max-height:38vh; border-left:0; border-top:1px solid var(--line); }
+    #viewer { padding:14px; } #drop { inset:14px; padding:12px; } #find { width:120px; }
+  }
+  @media (max-width: 480px) {      /* a phone: two short rows of controls, and the four pages side by side */
+    #nav { gap:2px; padding:6px; } #nav button { font-size:13px; padding:6px; }
+    header { gap:6px; padding:6px 8px; } header .sp, header .tg, #fname { display:none; }
+    #find { order:5; flex:1 1 60%; width:auto; min-width:0; } #zoom { order:6; }
+  }
 </style>
 </head>
 <body>
+<div id="app">
+<nav id="nav" aria-label="Tools">
+  <div class="brand">PDF Editor</div>
+  <button data-pane="edit" class="on" aria-current="page">Edit PDF</button>
+  <button data-pane="images" id="imgBtn" disabled title="Turn JPG, PNG and other images into a PDF, and choose how large the PDF may be">Images to PDF</button>
+  <button data-pane="compress" id="zipBtn" disabled title="Make a PDF smaller: see the size at each quality, or make it fit a size">Compress PDF</button>
+  <button data-pane="resize" title="Crop an image, give it smaller dimensions and make the file lighter">Resize image</button>
+  <div class="private">Everything runs in your browser. Nothing is uploaded.</div>
+</nav>
+<section class="pane" id="pane-edit">
 <header>
-  <h1>PDF Text Editor</h1>
   <button id="openBtn" class="primary" disabled>Open PDF</button>
   <input id="file" type="file" accept="application/pdf,.pdf" hidden>
   <span id="fname"></span>
   <span id="busy">Working...</span>
   <span class="sp"></span>
-  <input id="find" type="search" placeholder="Find text" disabled>
-  <label class="tg"><input id="showBoxes" type="checkbox"> Show text boxes</label>
-  <select id="zoom" disabled>
+  <input id="find" class="doc-only" type="search" placeholder="Find text" disabled>
+  <label class="tg doc-only"><input id="showBoxes" type="checkbox"> Show text boxes</label>
+  <select id="zoom" class="doc-only" disabled>
     <option value="0.75">75%</option><option value="1">100%</option><option value="1.25" selected>125%</option>
     <option value="1.5">150%</option><option value="2">200%</option><option value="3">300%</option>
   </select>
-  <button id="signBtn" disabled title="Add your signature to a page">Sign</button>
-  <button id="undoBtn" disabled title="Undo (Cmd/Ctrl+Z)">Undo</button>
-  <button id="dlBtn" class="primary" disabled>Download PDF</button>
+  <button id="signBtn" class="doc-only" disabled title="Add your signature to a page">Sign</button>
+  <button id="undoBtn" class="doc-only" disabled title="Undo (Cmd/Ctrl+Z)">Undo</button>
+  <button id="dlBtn" class="primary doc-only" disabled>Download PDF</button>
 </header>
 <main>
   <div id="viewer">
     <div id="drop">
       <div id="dropMsg" style="font-size:16px;color:var(--ink)">Loading the PDF engine (about 10 MB, first visit only)...</div>
+      <div id="dropPics" hidden>Then click any text on the page to change it. Scanned pages work too.</div>
       <div>Everything runs inside your browser. Your PDF is never uploaded anywhere.</div>
     </div>
     <div id="pages"></div>
   </div>
-  <aside>
+  <aside class="doc-only">
     <h2 id="selTitle">Selected text</h2>
     <div id="selInfo" class="muted">Click any text on the page to edit it. Scanned pages work too: their text is read in your browser first.<br><br>
       <kbd>Enter</kbd> apply &nbsp; <kbd>Esc</kbd> cancel &nbsp; <kbd>Tab</kbd> next line<br><br>
       <b>Sign</b> adds your signature: draw it, type it or upload a picture of it, then click the page.</div>
     <div id="fontPanel"></div>
-    <h2>Edits <span id="editCount" class="muted"></span></h2>
-    <div id="edits" class="muted">No edits yet.</div>
+    <details id="history">
+      <summary>Edit history <span id="editCount"></span></summary>
+      <div id="edits" class="muted">No edits yet.</div>
+    </details>
   </aside>
 </main>
+</section>
+<section class="pane tool" id="pane-images" hidden></section>
+<section class="pane tool" id="pane-compress" hidden></section>
+<section class="pane tool" id="pane-resize" hidden></section>
+</div>
 <footer>Runs locally in your browser. Built on <a href="https://mupdf.com" target="_blank" rel="noopener">MuPDF</a> (AGPL-3.0); scanned pages use Pyodide, PyMuPDF and Tesseract. <a href="https://github.com/" id="srcLink" target="_blank" rel="noopener">Source</a></footer>
 <div id="toast"></div>
 <script type="module" src="app.js"></script>

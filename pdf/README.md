@@ -6,14 +6,60 @@ site, so it can be hosted free on GitHub Pages.
 
 ## Use
 
-1. Open the site and click **Open PDF** (or drag a PDF onto the page).
+The bar on the left holds the four tools: **Edit PDF** (shown when the editor opens), **Images to PDF**,
+**Compress PDF** and **Resize image**. Each is a page of its own. A page keeps what you were doing when
+you look at another one; **Clear** on a tool page starts it over. On a narrow window or a phone the bar
+sits along the top.
+
+On **Edit PDF**:
+
+1. Click **Open PDF** (or drag a PDF onto the page).
 2. Click any text and type the new text.
 3. Press **Enter** to apply, **Esc** to cancel, **Tab** for the next line.
 4. **Undo** (Cmd/Ctrl+Z), **Revert** per edit and **Find** are available.
 5. Click **Sign** to put your signature on a page (see "Signatures").
 6. Click **Download PDF** to save `<name>_edited.pdf`.
 
-The side panel tells you live whether every character exists in the PDF's own font.
+The side panel tells you live whether every character exists in the PDF's own font. The buttons for a PDF and the side panel appear once a PDF is open. The list of edits you made sits at
+the bottom of the side panel under **Edit history (n)**: it is closed to begin with; click it to see the
+edits and to revert one.
+
+The other three pages: **Images to PDF** makes a PDF out of pictures, **Compress PDF** makes a PDF file
+smaller, **Resize image** crops a picture or makes its file lighter. Each has its own section below.
+
+## Images to PDF
+
+**Images to PDF** makes a PDF out of pictures: open its page and choose the pictures, or drop them there
+(pictures dropped on the Edit PDF page go there too).
+
+- **What goes in.** JPG/JPEG, PNG, TIFF, GIF and BMP in every browser; WebP, AVIF and HEIC/HEIF (iPhone
+  photos) where the browser itself can show them (HEIC: Safari). One picture per page, in the
+  order of the list; the arrows change the order, the cross takes a picture out, **Add images** adds more
+  (up to 200).
+- **Page size.** The same shape as the picture, or A4 or Letter with a white margin (the sheet is laid on
+  its side for a wide picture).
+- **The size is shown before you save.** "PDF size: 1.54 MB" is not an estimate: the PDF is made and its
+  bytes are counted, so the file you download is exactly that large.
+- **Making it smaller.** The **Quality** slider has nine steps, from "Original quality" to "Smallest".
+  At "Original quality" a JPEG goes into the PDF untouched, byte for byte, and other pictures are kept
+  without loss. Each further step stores the picture with fewer pixels and stronger JPEG compression. A
+  compressed version is used only when it is smaller than the picture as it was, and a picture is never
+  enlarged. On a made-up 3000 x 2000 photograph the steps give 2.8 MB, 2.6, 1.0, 0.34, 0.16, 0.09, 0.07,
+  0.04 and 0.03 MB.
+- **Keep the PDF under N MB.** Type the largest size you can use and click **Make it fit**: the best
+  quality that fits is chosen. If even the smallest setting is too large, it says so and how large that is.
+- **Judge it before saving.** The preview shows the selected picture as it will be in the PDF; click it
+  to look closely. Stronger steps cost sharpness, and small print can become hard to read at the last two
+  (a note appears there).
+- **Save.** **Download PDF** saves it; **Open in the editor** opens it here, as a scanned document, so
+  the text in it can be edited and it can be signed.
+
+Photographs taken with the phone held sideways come out upright (the JPEG is not saved again to turn
+it), and so do TIFF scans that carry a turn. A picture file that is cut off is refused rather than put in
+half grey. A lower quality step never gives a larger PDF: where a step would not make a picture lighter,
+the picture stays as the step before left it. Three things to know: "Very high" keeps all the pixels and
+only compresses a little more; an animated GIF gives its first frame; a PNG with 16 bits per colour is
+stored with 8. The pictures never leave the browser tab and are forgotten when you click Clear or close the tab.
 
 ### Letters the PDF never contained
 
@@ -24,6 +70,68 @@ PDFs usually include only the letters they use. If you type a new one:
 - **Safari / Firefox:** the closest built-in font is used (Helvetica, Times or Courier style).
 
 Either way the editor warns you. Edits that only use letters already in the PDF match exactly.
+
+## Compress PDF
+
+**Compress PDF** makes a PDF file smaller: open its page and choose a PDF (or drop one there).
+
+- **The size is shown before you save.** "Compressed PDF: 1.37 MB" is not an estimate: the PDF is made and
+  its bytes are counted, so the file you download is exactly that large.
+- **Quality.** Nine steps. "Original quality" only tidies the file (parts nothing uses are removed and the
+  contents are packed tighter); nothing on any page changes. Each further step also stores the pictures
+  inside the PDF with fewer pixels and stronger JPEG compression: "Very high" keeps up to 300 dots per
+  inch, "High" 200, "Good" 150, and so on down to "Smallest" at 72. A picture is replaced only when the
+  new version is lighter, it is never enlarged, and a stronger step never gives a larger file.
+- **What is never touched.** Text, fonts, drawings, links, bookmarks, form fields and page sizes. Typed
+  text stays sharp and selectable at every step. On a scanned page the text is part of the picture, so
+  there it softens with the picture.
+- **Pictures left as they are.** Black-and-white (1-bit) pictures, masks, pictures in print colours (CMYK
+  and the like) and very small ones.
+- **Keep the PDF under N MB.** Type the largest size you can use and click **Make it fit**: the best
+  quality that fits is chosen. If even the smallest setting is too large, it says so and how large that is.
+- **Judge it before saving.** The preview shows each page as it will look (the arrows change the page);
+  click it to look closely. Small print on scanned pages can become hard to read at the last two steps
+  (a note appears there).
+- **Save.** **Download PDF** saves `<name>_compressed.pdf`; **Open in the editor** opens it here.
+- **What to expect.** Scans and PDFs full of photographs shrink a lot: a made-up three-page scan of
+  6.89 MB gives 1.12 MB at "High", 0.30 MB at "Medium" and 0.06 MB at "Smallest". A PDF that is mostly
+  typed text has little to give: only the tidying helps, and a note says so. The result is never larger
+  than the PDF you chose: when nothing is gained you get the same file back.
+- **Kept as they are.** Limits the PDF sets on printing or copying stay in force. No step gives
+  a larger file than tidying alone (the first step).
+- **Not handled.** A PDF that needs a password to open is refused. A digitally signed PDF can be
+  compressed, but its digital signature no longer validates afterwards (a note warns you first).
+
+The first use loads the PDF tools into the browser (about 40 MB, then kept by the browser). The PDF never leaves the browser tab and is forgotten when you click Clear, choose another PDF or close the tab. The file you chose is never changed.
+
+## Resize image
+
+**Resize image** makes a picture file lighter: crop it, give it fewer pixels, or compress it harder.
+Open its page and choose a JPG/JPEG or PNG (other kinds open too where the browser itself can show them: WebP and AVIF in
+current browsers, HEIC in Safari).
+
+- **Crop.** Drag the handles of the frame to keep only part of the picture, or drag inside the frame to
+  move it. **Shape** fixes the proportions (as the image, square, 4:3, 3:2, 16:9, upright ones, or your
+  own). **Whole image** takes the crop away.
+- **Dimensions.** Type the width or the height in pixels and the other follows, or use 25%, 50%, 75%,
+  100%. A picture is made smaller, never larger.
+- **Save as.** JPEG, with a **Quality** slider from 95% to 25%, or PNG, which keeps every pixel (so a
+  PNG gets lighter only by cropping or by fewer pixels; a photograph gets much lighter as JPEG).
+  See-through parts stay see-through in a PNG and become white in a JPEG.
+- **The size is shown before you save.** "File size: 162 KB · 1200 × 900 pixels" is not an estimate: the
+  file is made and its bytes are counted.
+- **Keep the file under N KB or MB.** Type the largest size you can use and click **Make it fit**. A
+  JPEG first lowers its quality (not below 55%) and only then gives up pixels; a PNG gives up pixels.
+  It tells you what it chose, and says so when the size cannot be met.
+- **Judge it before saving.** **Result** shows the picture exactly as it will be saved; click it to look
+  closely.
+- **Never a heavier copy.** When nothing was cropped or made smaller and a new copy would weigh more than
+  the picture does now, the picture is kept as it is.
+- **Not carried over.** Details stored inside a photograph (date, camera, place) are not copied into the
+  new file. A photograph taken with the phone held sideways is saved upright. An animated picture gives
+  its first frame. The result is a JPEG or a PNG; other kinds are not written.
+
+The work is done in the browser tab; the picture is not sent anywhere, and the file you chose is never changed.
 
 ## Signatures
 
@@ -146,6 +254,16 @@ Headless engine test (Node 18+ or Bun):
 
     node tests/test-engine.mjs samples/invoice.pdf /tmp/out.pdf '{"$40.00":"$48.00"}'
 
+Headless images-to-PDF test (Bun), on pictures it makes up itself:
+
+    bun tests/test-images.mjs
+
+Headless compress-PDF test (Bun; it runs the same Python as the browser, on PDFs it makes up itself) and the
+crop and make-it-fit arithmetic of Resize image:
+
+    bun tests/test-shrink.mjs
+    bun tests/test-resize.mjs
+
 Headless scanned-page test (Bun). It runs the same Python and JavaScript as the browser, edits the lines
 you name, and checks that nothing else on the page changed, that reverting restores the page exactly, and
 that the saved PDF opened again reads the new text. tesseract.js is vendored for browsers only, so install
@@ -165,16 +283,22 @@ it once for the test:
 | `fontsource.js` | Installed-font lookup (Chrome/Edge), including .ttc collections |
 | `scan.js` | Scanned pages: text recognition and the link to the Python worker |
 | `scan-worker.js` / `scanpy.js` | Worker that runs the scanned-page Python (Pyodide) |
+| `nav.js` | The bar on the left: shows one tool page at a time and keeps the others as they were (same file as the desktop version) |
 | `sign.js` | Signatures: the dialog that makes one, and moving, resizing and turning it on the page (same file as the desktop version) |
+| `images.js` | Images to PDF: the page (same file as the desktop version) |
+| `imgpdf.js` | Images to PDF: reads the pictures, compresses them, makes the PDF and counts its size (runs in the browser) |
+| `compress.js` | Compress PDF: the page (same file as the desktop version) |
+| `scan/shrinkpdf.py` | Compress PDF: tidies the PDF, stores its pictures smaller and counts the size (same file as the desktop version) |
+| `resize.js` | Resize image: cropping, dimensions, quality and the file size, all in the browser (same file as the desktop version) |
 | `scan/scancore.py` | Scanned pages: letter analysis and edit rebuilding (same file as the desktop version) |
 | `scan/handcore.py` | Scanned pages: handwriting, edited from the writer's own words (same file as the desktop version) |
 | `scan/scanpdf.py` / `scan/fontindex.py` | Scanned pages: finds the scan picture in the PDF and writes the edit back (same files as the desktop version) |
-| `scan/scanweb.py` | Scanned pages: entry points called from the browser |
+| `scan/scanweb.py` | Scanned pages and Compress PDF: entry points called from the browser |
 | `lib/` | MuPDF.js 1.28.1 (WebAssembly PDF library) |
 | `lib/pyodide/` | Pyodide 0.29.5 (Python in WebAssembly) with NumPy 2.2.5 and PyMuPDF 1.26.3 |
 | `lib/tesseract/` | tesseract.js 7.0.0 and its English language data |
 | `samples/` | Made-up test PDFs. Never commit real documents. |
-| `tests/` | Headless tests: `test-engine.mjs` (ordinary PDFs), `test-scan.mjs` (scanned PDFs), `test-sign.mjs` (signatures), `test-hand.mjs` (handwriting) |
+| `tests/` | Headless tests: `test-engine.mjs` (ordinary PDFs), `test-scan.mjs` (scanned PDFs), `test-sign.mjs` (signatures), `test-hand.mjs` (handwriting), `test-images.mjs` (images to PDF), `test-shrink.mjs` (compress PDF), `test-resize.mjs` (resize image) |
 | `.nojekyll` | Tells GitHub Pages to serve files as-is |
 
 ## Limits

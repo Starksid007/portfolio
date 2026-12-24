@@ -1,5 +1,9 @@
 import { localFontsSupported, localFontsGranted, enableLocalFonts, localFontsEnabled, provideFont } from "./fontsource.js";
 import { chooseSignature, mountSignature } from "./sign.js";
+import { imagesToPdf, isPicture } from "./images.js";
+import { compressPdf, isPdf } from "./compress.js";
+import { resizeImage } from "./resize.js";
+import { navigation } from "./nav.js";
 
 const $ = s => document.querySelector(s);
 const state = { ed: null, pages: [], spans: {}, zoom: 1.25, urls: {}, selected: null, editor: null, name: "", rendered: new Set(),
@@ -32,16 +36,70 @@ const nextFrame = () => new Promise(r => setTimeout(r, 0));
     ({ Editor } = await import("./engine.js"));
     $("#dropMsg").innerHTML = 'Drop a PDF here, or click <b>Open PDF</b><br><button id="sampleBtn" style="margin-top:12px">Try a sample PDF</button>';
     $("#sampleBtn").onclick = async () => { const b = await (await fetch("samples/invoice.pdf")).arrayBuffer(); openFile(new File([b], "sample-invoice.pdf", { type: "application/pdf" })); };
-    $("#openBtn").disabled = false;
+    $("#openBtn").disabled = false; $("#imgBtn").disabled = false; $("#zipBtn").disabled = false; $("#dropPics").hidden = false;
     if (await localFontsGranted()) await enableLocalFonts();
   } catch (e) {
     $("#dropMsg").textContent = "Could not load the PDF engine: " + e.message + ". Try a recent Chrome, Edge, Safari or Firefox.";
   }
 })();
 
+// ------------------------------------------------------------ images to PDF
+// The pictures are worked on in this tab (imgpdf.js, loaded when it is first needed); nothing is uploaded.
+let pics = null, picPdf = null;
+const picHost = {
+  async options() {
+    const m = await import("./imgpdf.js");
+    pics ??= new m.Pictures();
+    return { levels: m.LEVELS.map(l => l[0]), pages: m.PAGES.map(p => [p[0], p[1]]) };
+  },
+  async add(blob, name) { await nextFrame(); picPdf = null; return pics.add(new Uint8Array(await blob.arrayBuffer()), name || "picture", blob.size); },
+  thumb: id => URL.createObjectURL(new Blob([pics.thumb(id)], { type: "image/jpeg" })),
+  preview(id, level) { const [data, type] = pics.preview(id, level); return URL.createObjectURL(new Blob([data], { type })); },
+  async pdf(ids, level, page) {
+    const key = ids.join(",") + "|" + level + "|" + page;
+    if (picPdf?.key !== key) {
+      for (const id of ids) for (let l = 0; l <= level; l++) if (!pics.ready(id, l)) { pics.make(id, l); await nextFrame(); }      // a step at a time, so the page stays alive
+      picPdf = { key, data: pics.pdf(ids, level, page) };
+    }
+    return picPdf.data;
+  },
+  async size(ids, level, page) { return (await this.pdf(ids, level, page)).length; },
+  async save(ids, level, page, name) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([await this.pdf(ids, level, page)], { type: "application/pdf" })); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  },
+  async open(ids, level, page, name) { await openFile(new File([await this.pdf(ids, level, page)], name, { type: "application/pdf" })); },
+  drop(ids) { picPdf = null; pics?.drop(ids); },
+};
+const openImages = files => { if (Editor) nav.show("images", files); };      // pictures given to the Edit page go to Images to PDF
+
+// ------------------------------------------------------------ compress PDF
+// The PDF is compressed in this tab, by the same Python that reads scanned pages (scan/shrinkpdf.py); nothing is uploaded.
+const zipHost = {
+  wait: "Getting the compressor ready (about 40 MB the first time, then kept by the browser)…",
+  b: null, at: null,
+  async load(f) {
+    const b = this.b = (await scanService()).backend; this.at = null;
+    if (!b.shrinkOpen) throw new Error("this page is using an older copy of the editor; reload the page and choose the PDF again");
+    b.onProgress = (done, total) => { this.at = { done, total }; };
+    return b.shrinkOpen(new Uint8Array(await f.arrayBuffer()), f.name || "document.pdf");
+  },
+  size(level) { this.at = null; return this.b.shrinkSize(level); },
+  progress() { return this.at; },
+  async preview(level, page) { return URL.createObjectURL(new Blob([(await this.b.shrinkPreview(level, page)).jpg], { type: "image/jpeg" })); },
+  async save(level, name) {
+    const { pdf } = await this.b.shrinkPdf(level);
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" })); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  },
+  async open(level, name) { const { pdf } = await this.b.shrinkPdf(level); await openFile(new File([pdf], name, { type: "application/pdf" })); },
+  drop() { return this.b?.shrinkDrop(); },
+};
+
 // ------------------------------------------------------------ open / render
 async function openFile(f) {
   if (!f || !Editor) return;
+  if (isPicture(f)) return openImages([f]);
   busy(true); await nextFrame();
   try {
     let ed;
@@ -52,7 +110,7 @@ async function openFile(f) {
     Object.assign(state, { name: f.name, pages: ed.pageSizes, spans: {}, urls: {}, selected: null, editor: null, rendered: new Set(), order: {}, reading: null,
       signs: {}, sigUrls: {}, selSig: null });
     placing(null);
-    $("#fname").textContent = f.name; $("#drop").style.display = "none";
+    $("#fname").textContent = f.name; $("#drop").style.display = "none"; $("#pane-edit").classList.add("has-doc");
     ["#zoom", "#dlBtn", "#find", "#signBtn"].forEach(s => $(s).disabled = false);
     $("#undoBtn").disabled = true;
     buildPages(); loadAll();
@@ -420,6 +478,18 @@ $("#find").addEventListener("keydown", e => { if (e.key === "Enter") applyFind()
 $("#find").addEventListener("input", applyFind);
 $("#openBtn").onclick = () => $("#file").click();
 $("#file").onchange = e => { openFile(e.target.files[0]); e.target.value = ""; };
+// The left navigation: Edit PDF (shown first) and the tools, each on a page of its own.
+const nav = navigation({
+  tools: {
+    images: (el, files) => imagesToPdf(files, picHost, { into: el }),
+    compress: (el, files) => compressPdf(files.find(isPdf) || null, zipHost, { into: el }),
+    resize: (el, files) => resizeImage(files[0] || null, { into: el }),
+  },
+  leave: name => { if (name === "edit") { closeEditor(true); placing(null); if (state.selSig) selectSign(null); } },      // nothing half-done is left behind on the Edit page
+});
+// a file dropped beside the pages must not make the browser leave the editor
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => e.preventDefault());
 $("#showBoxes").onchange = e => $("#pages").classList.toggle("show", e.target.checked);
 $("#zoom").onchange = async e => { await closeEditor(true); state.zoom = +e.target.value; buildPages(); loadAll(); };
 $("#undoBtn").onclick = () => doEdit(() => state.ed.undo(), null);
@@ -434,6 +504,7 @@ $("#dlBtn").onclick = async () => {
   busy(false);
 };
 document.addEventListener("keydown", e => {
+  if (nav.current() !== "edit") return;      // the keys of the Edit page do nothing while a tool is shown
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "");
   if (e.key === "Escape" && state.placing) placing(null);
   else if (e.key === "Escape" && state.selSig && !typing) selectSign(null);
@@ -446,7 +517,8 @@ window.addEventListener("beforeunload", e => { if (state.ed && (state.ed.edits.s
 const v = $("#viewer");
 v.addEventListener("dragover", e => { e.preventDefault(); $("#drop").classList.add("over"); });
 v.addEventListener("dragleave", () => $("#drop").classList.remove("over"));
-v.addEventListener("drop", e => { e.preventDefault(); $("#drop").classList.remove("over"); openFile(e.dataTransfer.files[0]); });
+v.addEventListener("drop", e => { e.preventDefault(); $("#drop").classList.remove("over");
+  const ps = [...e.dataTransfer.files].filter(isPicture); if (ps.length) openImages(ps); else openFile(e.dataTransfer.files[0]); });
 v.addEventListener("click", e => { if (e.target === v || e.target.id === "pages" || e.target.closest(".page")) { closeEditor(true); if (state.selSig) selectSign(null); } });
 
 // Footer source link: user.github.io/repo -> github.com/user/repo (AGPL source offer)
