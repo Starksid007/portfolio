@@ -150,3 +150,44 @@ def apply(edits_json, stamps_json="{}"):
     finally:
         doc.close()
     return json.dumps({"warnings": warnings, "prov": prov, "failed": failed})
+
+
+# ---------------------------------------------------------------- compress a PDF (shrinkpdf.py, as on the desktop)
+SHRINK = None
+
+
+def shrink_open(name, tell=None):
+    """The PDF is in /shrink.pdf. tell(done, total) is called while its pictures are worked on."""
+    global SHRINK
+    import shrinkpdf
+    SHRINK = None
+    with open("/shrink.pdf", "rb") as fh:
+        data = fh.read()
+    os.remove("/shrink.pdf")
+    SHRINK = shrinkpdf.Shrinker(data, name, tell=tell)
+    return json.dumps(SHRINK.info() | {"levels": [n for n, _, _ in shrinkpdf.LEVELS]})
+
+
+def _shrinker():
+    if SHRINK is None:
+        raise ValueError("this PDF is no longer held; choose it again")
+    return SHRINK
+
+
+def shrink_size(level):
+    return json.dumps(_shrinker().measure(int(level)))
+
+
+def shrink_pdf(level):
+    with open("/shrink_out.pdf", "wb") as fh:
+        fh.write(_shrinker().pdf(int(level)))
+
+
+def shrink_preview(level, page):
+    with open("/shrink.jpg", "wb") as fh:
+        fh.write(_shrinker().preview(int(level), int(page)))
+
+
+def shrink_drop():
+    global SHRINK
+    SHRINK = None
