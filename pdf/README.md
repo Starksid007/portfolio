@@ -6,8 +6,8 @@ site, so it can be hosted free on GitHub Pages.
 
 ## Use
 
-The bar on the left holds the four tools: **Edit PDF** (shown when the editor opens), **Images to PDF**,
-**Compress PDF** and **Resize image**. Each is a page of its own. A page keeps what you were doing when
+The bar on the left holds the five tools: **Edit PDF** (shown when the editor opens), **Images to PDF**,
+**Compress PDF**, **Resize image** and **Unlock PDF**. Each is a page of its own. A page keeps what you were doing when
 you look at another one (a text edit you were typing is applied first); **Clear** on a tool page starts
 it over. On a narrow window or a phone the bar
 sits along the top.
@@ -28,8 +28,9 @@ edits and to revert one.
 Opening another PDF while the one on the Edit page has edits asks first, because edits you have not
 downloaded would be lost. That holds for **Open PDF**, a dropped PDF and **Open in the editor** on a tool page.
 
-The other three pages: **Images to PDF** makes a PDF out of pictures, **Compress PDF** makes a PDF file
-smaller, **Resize image** crops a picture or makes its file lighter. Each has its own section below.
+The other four pages: **Images to PDF** makes a PDF out of pictures, **Compress PDF** makes a PDF file
+smaller, **Resize image** crops a picture or makes its file lighter, **Unlock PDF** removes the password from
+a PDF you have the password for. Each has its own section below.
 
 ## Images to PDF
 
@@ -103,7 +104,7 @@ Either way the editor warns you. Edits that only use letters already in the PDF 
   than the PDF you chose: when nothing is gained you get the same file back.
 - **Kept as they are.** Limits the PDF sets on printing or copying stay in force. No step gives
   a larger file than tidying alone (the first step).
-- **Not handled.** A PDF that needs a password to open is refused. A digitally signed PDF can be
+- **Not handled.** A PDF that needs a password to open is refused: unlock it first (see "Unlock PDF"). A digitally signed PDF can be
   compressed, but its digital signature no longer validates afterwards (a note warns you first).
 
 The first use loads the PDF tools into the browser (about 40 MB, then kept by the browser). The PDF never leaves the browser tab and is forgotten when you click Clear, choose another PDF or close the tab. The file you chose is never changed.
@@ -136,6 +137,36 @@ current browsers, HEIC in Safari).
   its first frame. The result is a JPEG or a PNG; other kinds are not written.
 
 The work is done in the browser tab; the picture is not sent anywhere, and the file you chose is never changed.
+
+## Unlock PDF
+
+**Unlock PDF** makes a copy of a password-protected PDF that opens without the password, so you can pass
+it on. You type the password you were given; the copy is made in your browser tab.
+
+1. Open the page and choose the PDF (or drop it there). A protected PDF you try to open on the Edit PDF page
+   is handed to this page as well.
+2. Type the password and press **Enter** (or click **Unlock**). **Show** lets you read what you typed.
+3. **Download PDF** saves `<name>_unlocked.pdf`; **Open in the editor** opens it on the Edit PDF page.
+
+What to know:
+
+- **You need the password.** Only the password you type is tried. A forgotten password cannot be found
+  here, and there is nothing in the editor that guesses one.
+- **A PDF can carry two passwords.** One opens it. The other set limits on printing, copying or changing.
+  The page removes what your password proves: with the password to open, the copy opens freely, and limits
+  set under a different password stay in force (the page says so). Type that other password instead and
+  the limits go too.
+- **A PDF that opens freely but is limited** is unlocked only with the password that set the limits.
+- **The pages are not touched.** Text, pictures, links and bookmarks are what they were; nothing is drawn
+  again. The copy is checked before you get it: it must open without a password, have every page and read
+  as the original did, or nothing is made.
+- **A digitally signed PDF** no longer validates as signed once it is unlocked (a note says so): keep the
+  original as well.
+- **The password is not kept.** It is cleared from the page once it has worked, and neither it nor the PDF
+  leaves the browser tab. The PDF is forgotten when you click Clear, choose another PDF or close the tab.
+  The file you chose is never changed.
+- **Not handled.** Protection that is not a password (a certificate, or rights managed by a company's
+  server) is not removed. Whether you may pass on an unlocked copy is for you to judge.
 
 ## Signatures
 
@@ -267,6 +298,7 @@ crop and make-it-fit arithmetic of Resize image:
 
     bun tests/test-shrink.mjs
     bun tests/test-resize.mjs
+    bun tests/test-unlock.mjs
 
 Headless scanned-page test (Bun). It runs the same Python and JavaScript as the browser, edits the lines
 you name, and checks that nothing else on the page changed, that reverting restores the page exactly, and
@@ -293,6 +325,8 @@ it once for the test:
 | `imgpdf.js` | Images to PDF: reads the pictures, compresses them, makes the PDF and counts its size (runs in the browser) |
 | `compress.js` | Compress PDF: the page (same file as the desktop version) |
 | `scan/shrinkpdf.py` | Compress PDF: tidies the PDF, stores its pictures smaller and counts the size (same file as the desktop version) |
+| `unlock.js` | Unlock PDF: the page (same file as the desktop version) |
+| `unlockpdf.js` | Unlock PDF: tries the typed password, makes the unlocked copy and checks it (runs in the browser) |
 | `resize.js` | Resize image: cropping, dimensions, quality and the file size, all in the browser (same file as the desktop version) |
 | `scan/scancore.py` | Scanned pages: letter analysis and edit rebuilding (same file as the desktop version) |
 | `scan/handcore.py` | Scanned pages: handwriting, edited from the writer's own words (same file as the desktop version) |
@@ -302,7 +336,7 @@ it once for the test:
 | `lib/pyodide/` | Pyodide 0.29.5 (Python in WebAssembly) with NumPy 2.2.5 and PyMuPDF 1.26.3 |
 | `lib/tesseract/` | tesseract.js 7.0.0 and its English language data |
 | `samples/` | Made-up test PDFs. Never commit real documents. |
-| `tests/` | Headless tests: `test-engine.mjs` (ordinary PDFs), `test-scan.mjs` (scanned PDFs), `test-sign.mjs` (signatures), `test-hand.mjs` (handwriting), `test-images.mjs` (images to PDF), `test-shrink.mjs` (compress PDF), `test-resize.mjs` (resize image) |
+| `tests/` | Headless tests: `test-engine.mjs` (ordinary PDFs), `test-scan.mjs` (scanned PDFs), `test-sign.mjs` (signatures), `test-hand.mjs` (handwriting), `test-unlock.mjs` (unlock PDF), `test-images.mjs` (images to PDF), `test-shrink.mjs` (compress PDF), `test-resize.mjs` (resize image) |
 | `.nojekyll` | Tells GitHub Pages to serve files as-is |
 
 ## Limits

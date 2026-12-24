@@ -93,7 +93,7 @@
   aside details[open] summary { margin-bottom:10px; }
   @media (max-width: 900px) {
     #app { flex-direction:column; }
-    #nav { width:auto; flex-direction:row; gap:4px; padding:6px 8px; border-right:0; border-bottom:1px solid var(--line); overflow-x:auto; }
+    #nav { width:auto; flex-direction:row; flex-wrap:wrap; gap:4px; padding:6px 8px; border-right:0; border-bottom:1px solid var(--line); }
     #nav .brand, #nav .private { display:none; }
     #nav button { width:auto; white-space:nowrap; padding:6px 10px; }
     main { flex-direction:column; } aside { width:auto; max-height:38vh; border-left:0; border-top:1px solid var(--line); }
@@ -114,6 +114,7 @@
   <button data-pane="images" id="imgBtn" disabled title="Turn JPG, PNG and other images into a PDF, and choose how large the PDF may be">Images to PDF</button>
   <button data-pane="compress" id="zipBtn" disabled title="Make a PDF smaller: see the size at each quality, or make it fit a size">Compress PDF</button>
   <button data-pane="resize" title="Crop an image, give it smaller dimensions and make the file lighter">Resize image</button>
+  <button data-pane="unlock" id="keyBtn" disabled title="Remove the password from a PDF, with the password you were given for it">Unlock PDF</button>
   <div class="private">Everything runs in your browser. Nothing is uploaded.</div>
 </nav>
 <section class="pane" id="pane-edit">
@@ -158,6 +159,7 @@
 <section class="pane tool" id="pane-images" hidden></section>
 <section class="pane tool" id="pane-compress" hidden></section>
 <section class="pane tool" id="pane-resize" hidden></section>
+<section class="pane tool" id="pane-unlock" hidden></section>
 </div>
 <footer>Runs locally in your browser. Built on <a href="https://mupdf.com" target="_blank" rel="noopener">MuPDF</a> (AGPL-3.0); scanned pages use Pyodide, PyMuPDF and Tesseract. <a href="https://github.com/" id="srcLink" target="_blank" rel="noopener">Source</a></footer>
 <div id="toast"></div>

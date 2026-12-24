@@ -270,7 +270,7 @@ export class Editor {
     this.prov = new Map();        // scanned line id -> where the letters of its edit came from
     this._reading = new Map(); this._scanCache = null;
     const doc = mupdf.Document.openDocument(this.original, "application/pdf");
-    if (doc.needsPassword()) { doc.destroy?.(); throw new Error("Password-protected PDFs are not supported"); }
+    if (doc.needsPassword()) { doc.destroy?.(); throw new Error("this PDF asks for a password; unlock it on the Unlock PDF page first"); }
     if (!doc.isPDF()) { doc.destroy?.(); throw new Error("Not a PDF file"); }
     this.pageCount = doc.countPages();
     this.pageSizes = []; this.spans = new Map(); this.pageSpans = []; this.fonts = new Map(); this.pageFonts = [];

@@ -3,6 +3,7 @@ import { chooseSignature, mountSignature } from "./sign.js";
 import { imagesToPdf, isPicture } from "./images.js";
 import { compressPdf, isPdf } from "./compress.js";
 import { resizeImage } from "./resize.js";
+import { unlockPdf } from "./unlock.js";
 import { navigation } from "./nav.js";
 
 const $ = s => document.querySelector(s);
@@ -36,7 +37,7 @@ const nextFrame = () => new Promise(r => setTimeout(r, 0));
     ({ Editor } = await import("./engine.js"));
     $("#dropMsg").innerHTML = 'Drop a PDF here, or click <b>Open PDF</b><br><button id="sampleBtn" style="margin-top:12px">Try a sample PDF</button>';
     $("#sampleBtn").onclick = async () => { const b = await (await fetch("samples/invoice.pdf")).arrayBuffer(); openFile(new File([b], "sample-invoice.pdf", { type: "application/pdf" })); };
-    $("#openBtn").disabled = false; $("#imgBtn").disabled = false; $("#zipBtn").disabled = false; $("#dropPics").hidden = false;
+    $("#openBtn").disabled = false; $("#imgBtn").disabled = false; $("#zipBtn").disabled = false; $("#keyBtn").disabled = false; $("#dropPics").hidden = false;
     if (await localFontsGranted()) await enableLocalFonts();
   } catch (e) {
     $("#dropMsg").textContent = "Could not load the PDF engine: " + e.message + ". Try a recent Chrome, Edge, Safari or Firefox.";
@@ -96,6 +97,24 @@ const zipHost = {
   drop() { return this.b?.shrinkDrop(); },
 };
 
+// ------------------------------------------------------------ unlock PDF
+// The copy is made in this tab (unlockpdf.js, loaded when it is first needed); neither the PDF nor the password is uploaded or kept.
+const keyHost = {
+  u: null, turn: 0,
+  async load(f) {
+    const mine = ++this.turn, m = await import("./unlockpdf.js"), u = new m.Unlocker(new Uint8Array(await f.arrayBuffer()), f.name || "document.pdf");
+    if (mine !== this.turn) throw new Error("another PDF was chosen meanwhile");
+    this.u = u; return u.info();
+  },
+  async unlock(password) { await nextFrame(); return this.u.unlock(password); },
+  async save(name) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([this.u.pdf()], { type: "application/pdf" })); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  },
+  async open(name) { if (!mayReplace()) return false; await openFile(new File([this.u.pdf()], name, { type: "application/pdf" }), true); },
+  drop() { this.u = null; this.turn++; },
+};
+
 // ------------------------------------------------------------ open / render
 // Another PDF takes the place of the one on the Edit page: ask first when that one has edits.
 const mayReplace = () => !$("#editCount").textContent ||
@@ -119,7 +138,8 @@ async function openFile(f, asked = false) {
     $("#undoBtn").disabled = true;
     buildPages(); loadAll();
     renderSide();
-  } catch (e) { toast("Could not open: " + e.message); }
+  } catch (e) { if (/password/i.test(e.message)) { toast("This PDF asks for a password: unlock it here first"); nav.show("unlock", [f]); }      // handed to Unlock PDF
+    else toast("Could not open: " + e.message); }
   busy(false);
 }
 
@@ -490,6 +510,7 @@ const nav = navigation({
     images: (el, files) => imagesToPdf(files, picHost, { into: el }),
     compress: (el, files) => compressPdf(files.find(isPdf) || null, zipHost, { into: el }),
     resize: (el, files) => resizeImage(files[0] || null, { into: el }),
+    unlock: (el, files) => unlockPdf(files.find(isPdf) || null, keyHost, { into: el }),
   },
   leave: name => { if (name === "edit") { closeEditor(true); placing(null); if (state.selSig) selectSign(null); } },      // nothing half-done is left behind on the Edit page
 });
