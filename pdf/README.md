@@ -8,12 +8,13 @@ site, so it can be hosted free on GitHub Pages.
 
 The bar on the left holds the four tools: **Edit PDF** (shown when the editor opens), **Images to PDF**,
 **Compress PDF** and **Resize image**. Each is a page of its own. A page keeps what you were doing when
-you look at another one; **Clear** on a tool page starts it over. On a narrow window or a phone the bar
+you look at another one (a text edit you were typing is applied first); **Clear** on a tool page starts
+it over. On a narrow window or a phone the bar
 sits along the top.
 
 On **Edit PDF**:
 
-1. Click **Open PDF** (or drag a PDF onto the page).
+1. Click **Open PDF** (or drop a PDF anywhere on the page).
 2. Click any text and type the new text.
 3. Press **Enter** to apply, **Esc** to cancel, **Tab** for the next line.
 4. **Undo** (Cmd/Ctrl+Z), **Revert** per edit and **Find** are available.
@@ -23,6 +24,9 @@ On **Edit PDF**:
 The side panel tells you live whether every character exists in the PDF's own font. The buttons for a PDF and the side panel appear once a PDF is open. The list of edits you made sits at
 the bottom of the side panel under **Edit history (n)**: it is closed to begin with; click it to see the
 edits and to revert one.
+
+Opening another PDF while the one on the Edit page has edits asks first, because edits you have not
+downloaded would be lost. That holds for **Open PDF**, a dropped PDF and **Open in the editor** on a tool page.
 
 The other three pages: **Images to PDF** makes a PDF out of pictures, **Compress PDF** makes a PDF file
 smaller, **Resize image** crops a picture or makes its file lighter. Each has its own section below.

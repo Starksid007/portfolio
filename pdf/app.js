@@ -68,7 +68,7 @@ const picHost = {
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([await this.pdf(ids, level, page)], { type: "application/pdf" })); a.download = name;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   },
-  async open(ids, level, page, name) { await openFile(new File([await this.pdf(ids, level, page)], name, { type: "application/pdf" })); },
+  async open(ids, level, page, name) { if (!mayReplace()) return false; await openFile(new File([await this.pdf(ids, level, page)], name, { type: "application/pdf" }), true); },
   drop(ids) { picPdf = null; pics?.drop(ids); },
 };
 const openImages = files => { if (Editor) nav.show("images", files); };      // pictures given to the Edit page go to Images to PDF
@@ -92,14 +92,18 @@ const zipHost = {
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" })); a.download = name;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   },
-  async open(level, name) { const { pdf } = await this.b.shrinkPdf(level); await openFile(new File([pdf], name, { type: "application/pdf" })); },
+  async open(level, name) { if (!mayReplace()) return false; const { pdf } = await this.b.shrinkPdf(level); await openFile(new File([pdf], name, { type: "application/pdf" }), true); },
   drop() { return this.b?.shrinkDrop(); },
 };
 
 // ------------------------------------------------------------ open / render
-async function openFile(f) {
+// Another PDF takes the place of the one on the Edit page: ask first when that one has edits.
+const mayReplace = () => !$("#editCount").textContent ||
+  confirm(`The PDF on the Edit page has edits ${$("#editCount").textContent}. Anything you have not downloaded will be lost.\n\nOpen the other PDF instead?`);
+async function openFile(f, asked = false) {
   if (!f || !Editor) return;
   if (isPicture(f)) return openImages([f]);
+  if (!asked && !mayReplace()) return;
   busy(true); await nextFrame();
   try {
     let ed;
@@ -381,7 +385,9 @@ async function doSign(id, f) {
 $("#signBtn").onclick = async () => {
   if (state.placing) return placing(null);
   await closeEditor(true);
-  const pic = await chooseSignature(); if (!pic) return;
+  let pic; $("#app").inert = true;      // while the signature is being made, the page behind it cannot be reached by keyboard either
+  try { pic = await chooseSignature(); } finally { $("#app").inert = false; }
+  if (!pic) return;
   placing(pic); toast("Click the page where the signature should go");
 };
 $("#pages").addEventListener("click", e => {
@@ -489,7 +495,9 @@ const nav = navigation({
 });
 // a file dropped beside the pages must not make the browser leave the editor
 window.addEventListener("dragover", e => e.preventDefault());
-window.addEventListener("drop", e => e.preventDefault());
+window.addEventListener("drop", e => { e.preventDefault(); $("#drop").classList.remove("over");
+  if (nav.current() !== "edit" || !e.target.closest?.("#app")) return;      // anywhere on the Edit page, the bar on the left included
+  const pics = [...e.dataTransfer.files].filter(isPicture); if (pics.length) openImages(pics); else openFile(e.dataTransfer.files[0]); });
 $("#showBoxes").onchange = e => $("#pages").classList.toggle("show", e.target.checked);
 $("#zoom").onchange = async e => { await closeEditor(true); state.zoom = +e.target.value; buildPages(); loadAll(); };
 $("#undoBtn").onclick = () => doEdit(() => state.ed.undo(), null);
@@ -517,8 +525,7 @@ window.addEventListener("beforeunload", e => { if (state.ed && (state.ed.edits.s
 const v = $("#viewer");
 v.addEventListener("dragover", e => { e.preventDefault(); $("#drop").classList.add("over"); });
 v.addEventListener("dragleave", () => $("#drop").classList.remove("over"));
-v.addEventListener("drop", e => { e.preventDefault(); $("#drop").classList.remove("over");
-  const ps = [...e.dataTransfer.files].filter(isPicture); if (ps.length) openImages(ps); else openFile(e.dataTransfer.files[0]); });
+v.addEventListener("drop", () => $("#drop").classList.remove("over"));      // the file itself is taken by the window, above
 v.addEventListener("click", e => { if (e.target === v || e.target.id === "pages" || e.target.closest(".page")) { closeEditor(true); if (state.selSig) selectSign(null); } });
 
 // Footer source link: user.github.io/repo -> github.com/user/repo (AGPL source offer)

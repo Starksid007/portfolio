@@ -91,7 +91,7 @@ export function imagesToPdf(files, host, opts = {}) {
       if (closed) return; closed = true;
       document.removeEventListener("keydown", key, true); back.remove(); clearTimeout(timer);
       items.forEach(x => free(x.thumb)); free(shown);
-      try { await host.drop(null); } catch (e) {}
+      const mine = ids(); Promise.resolve().then(() => host.drop(mine)).catch(() => {});      // these pictures only, and not waited for: a cleared page is ready again at once
       done(v);
     };
     const cancel = () => { if (!acting) finish(null); };      // not while the PDF is being saved or opened
@@ -172,7 +172,8 @@ export function imagesToPdf(files, host, opts = {}) {
     $(".more").onclick = () => $(".pick").click();
     $(".pick").onchange = e => { addFiles([...e.target.files]); e.target.value = ""; };
     back.addEventListener("dragover", e => e.preventDefault());
-    back.addEventListener("drop", e => { e.preventDefault(); e.stopPropagation(); addFiles([...e.dataTransfer.files].filter(isPicture)); });
+    back.addEventListener("drop", e => { e.preventDefault(); e.stopPropagation(); const fs = [...e.dataTransfer.files], pics = fs.filter(isPicture);
+      if (pics.length) addFiles(pics); else if (fs.length) $(".note").textContent = `${fs[0].name || "That file"} is not an image.`; });
     $(".level").oninput = () => { $(".note").textContent = ""; refresh(); };
     $(".page").onchange = () => refresh(0);
     $(".name").oninput = () => { named = true; };
@@ -200,10 +201,10 @@ export function imagesToPdf(files, host, opts = {}) {
     };
     const act = which => async () => {
       for (const b of [".save", ".open", ".fit"]) $(b).disabled = true;
-      acting = true;
-      try { await host[which](ids(), level(), page(), name()); if (which === "open") return finish("opened"); $(".note").textContent = "Saved as " + name() + "."; }
+      acting = true; $(".cancel").disabled = true;
+      try { const r = await host[which](ids(), level(), page(), name()); if (which === "open") { if (r !== false) return finish("opened"); } else $(".note").textContent = "Saved as " + name() + "."; }      // open answers false when the user kept the PDF that is in the editor
       catch (e) { $(".note").textContent = "That did not work: " + e.message; }
-      finally { acting = false; }
+      finally { acting = false; $(".cancel").disabled = false; }
       list();
     };
     $(".save").onclick = act("save"); $(".open").onclick = act("open");

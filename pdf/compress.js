@@ -59,7 +59,7 @@ export function compressPdf(file, host, opts = {}) {
     const finish = async v => {
       if (closed) return; closed = true;
       document.removeEventListener("keydown", key, true); back.remove(); clearTimeout(timer); clearInterval(tick); free(shown);
-      await forget();
+      forget();      // not waited for: a cleared page is ready again at once
       done(v);
     };
     const cancel = () => { if (!acting) finish(null); };      // not while the PDF is being saved or opened
@@ -70,7 +70,7 @@ export function compressPdf(file, host, opts = {}) {
     function state() {
       const idle = !!info && !reading && !acting && !fitting;      // nothing changes while "make it fit" is trying
       for (const b of [".save", ".open", ".fit"]) $(b).disabled = !idle || busy > 0;
-      $(".more").disabled = reading || acting || fitting; $(".level").disabled = !idle;
+      $(".more").disabled = reading || acting || fitting; $(".level").disabled = !idle; $(".cancel").disabled = acting;
       $(".more").textContent = info ? "Choose another PDF" : "Choose a PDF";
       $(".pager").style.visibility = info && info.pages > 1 ? "visible" : "hidden";
       if (info) { $(".pno").textContent = `Page ${page + 1} of ${info.pages}`; $(".prev").disabled = page <= 0; $(".next").disabled = page >= info.pages - 1; }
@@ -156,7 +156,7 @@ export function compressPdf(file, host, opts = {}) {
     };
     const act = which => async () => {
       acting = true; state();
-      try { await host[which](level(), name()); if (which === "open") return finish("opened"); $(".note").textContent = "Saved as " + name() + "."; }
+      try { const r = await host[which](level(), name()); if (which === "open") { if (r !== false) return finish("opened"); } else $(".note").textContent = "Saved as " + name() + "."; }      // open answers false when the user kept the PDF that is in the editor
       catch (e) { $(".note").textContent = "That did not work: " + e.message; }
       finally { acting = false; }
       state();

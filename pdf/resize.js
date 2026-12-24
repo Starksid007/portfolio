@@ -240,7 +240,8 @@ export function resizeImage(file, opts = {}) {
     $(".more").onclick = () => $(".pick").click();
     $(".pick").onchange = e => { const f = e.target.files[0]; e.target.value = ""; load(f); };
     back.addEventListener("dragover", e => e.preventDefault());
-    back.addEventListener("drop", e => { e.preventDefault(); e.stopPropagation(); load([...e.dataTransfer.files].find(canResize)); });
+    back.addEventListener("drop", e => { e.preventDefault(); e.stopPropagation(); const fs = [...e.dataTransfer.files], f = fs.find(canResize);
+      if (f) load(f); else if (fs.length && !fitting) $(".note").textContent = `${fs[0].name || "That file"} is not an image.`; });
 
     // ---- cropping: drag the frame to move it, a handle to change it
     const wrap = $(".wrap");

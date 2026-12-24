@@ -17,6 +17,8 @@ export function navigation({ tools = {}, leave = () => {} }) {
       if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     });
     document.querySelectorAll(".pane").forEach(p => { p.hidden = p.id !== "pane-" + name; });
+    const at = document.activeElement;      // the keyboard stays somewhere that can be seen
+    if (!at || at === document.body || at.closest("[hidden]") || (at.dataset.pane && at.dataset.pane !== name)) nav.querySelector(".on")?.focus({ preventScroll: true });
     if (tools[name]) {
       if (live[name]) { if (files.length) live[name].add(files); }
       else {
