@@ -1,4 +1,5 @@
-import { catalog, config, money, stages } from './config.mjs';
+import { config, money, stages } from './config.mjs';
+import { catalog, categories, product, stockLimit, stockOptions, unitText } from './catalog.mjs';
 import { quote } from './service.mjs';
 import { attr, button, empty, esc, heading, icon, label, lines, status } from './ui.mjs';
 
@@ -28,7 +29,56 @@ function fulfillment(state) {
 }
 
 function inventory(state) {
-  return `${heading('DEALER / INVENTORY', 'Material availability', 'Your shop only receives offers it can fulfill in full.')}<div class="panel inventory">${catalog.map(item => `<div><span><strong>${esc(item.name)}</strong><small>${esc(item.brand)} · ${esc(item.spec)}</small></span>${button(state.dealer.stock[item.id] ? 'Available' : 'Unavailable', 'toggleSku', { type:state.dealer.stock[item.id] ? 'stock good' : 'stock quiet', id:item.id, extra:`aria-pressed="${state.dealer.stock[item.id]}" aria-label="Availability for ${attr(item.name)}"` })}</div>`).join('')}</div>`;
+  const items = catalog.filter(({id}) => Object.hasOwn(state.dealer.stock, id));
+  return `${heading('DEALER / INVENTORY', 'Stock', 'Manage the available count of each material variant.')}
+    <section class="panel inventory stock-panel" aria-labelledby="stock-title">
+      <header class="section-top stock-toolbar"><h2 id="stock-title">Stock on hand</h2>${button('Add stock', 'stockEditor', { glyph:'plus' })}</header>
+      ${items.length ? items.map(item => {
+        const count = state.dealer.stock[item.id];
+        return `<div class="stock-row"><span class="stock-item"><strong>${esc(item.romanName)}</strong><small>${esc(item.brand)}${item.name !== item.romanName ? ` · ${esc(item.name)}` : ''}<br>${esc(item.spec)}</small></span><div class="stock-actions"><span class="tag ${count ? 'good' : 'quiet'}">${count.toLocaleString(config.locale)} ${esc(unitText(item.unit,count))}</span>${button('Edit', 'stockEditor', { type:'secondary', id:item.id, extra:`aria-label="Edit stock for ${attr(`${item.romanName}${item.name !== item.romanName ? `, ${item.name}` : ''}, ${item.brand}, ${item.spec}`)}"` })}</div></div>`;
+      }).join('') : '<p class="muted">No stock added yet.</p>'}
+    </section>`;
+}
+
+const option = (value, title, selected) => `<option value="${attr(value)}" ${value === selected ? 'selected' : ''}>${esc(title)}</option>`;
+const setOptions = (select, choices, placeholder, selected = '') => {
+  select.innerHTML = option('',placeholder,selected) + choices.map(([value, title]) => option(value,title,selected)).join('');
+  select.disabled = !choices.length;
+};
+
+export function stockDialog(id) {
+  const material = categories.filter(item => item.id !== 'all').map(item => option(item.id, item.roman === item.name ? item.roman : `${item.roman} (${item.name})`, '')).join('');
+  return `${label('DEALER / STOCK')}<h2 id="dialog-title">${id ? 'Edit stock' : 'Add stock'}</h2>
+    <form id="stock-form">
+      <label class="field">Material<select name="category" required autofocus>${option('','Select material','')}${material}</select></label>
+      <div class="form-grid">
+        <label class="field">Brand / supplier<select name="brand" required disabled></select></label>
+        <label class="field">Type / grade<select name="type" required disabled></select></label>
+      </div>
+      <label class="field">Size / pack<select name="sku" required disabled></select></label>
+      <label class="field"><span id="count-title">Available count</span><input type="number" name="count" required inputmode="numeric" min="0" max="${stockLimit}" step="1" disabled></label>
+      <button class="btn primary" type="submit" disabled>Save stock ${icon('check',17)}</button>
+    </form>`;
+}
+
+export function updateStockPicker(form, state, changed = '', initialId) {
+  const get = key => form.elements.namedItem(key);
+  const item = product(initialId);
+  const category = get('category'), brand = get('brand'), type = get('type'), variant = get('sku'), count = get('count');
+  if (item) category.value = item.category;
+  if (item || changed === '' || changed === 'category') {
+    setOptions(brand, stockOptions({ category:category.value }).brands.map(text => [text,text]), 'Select brand / supplier', item?.brand);
+  }
+  if (item || changed !== 'sku') {
+    const picks = stockOptions({ category:category.value, brand:brand.value });
+    if (item || changed !== 'type') setOptions(type, picks.types.map(text => [text,text]), 'Select type / grade', item?.type);
+    setOptions(variant, stockOptions({ category:category.value, brand:brand.value, type:type.value }).variants.map(row => [row.id,row.spec]), 'Select size / pack', item?.id);
+  }
+  const picked = product(variant.value);
+  count.value = picked && Object.hasOwn(state.dealer.stock,picked.id) ? state.dealer.stock[picked.id] : '';
+  count.disabled = !picked;
+  form.querySelector('#count-title').textContent = picked ? `Available count (${unitText(picked.unit,0)})` : 'Available count';
+  form.querySelector('button[type="submit"]').disabled = !picked;
 }
 
 function onboarding(state) {

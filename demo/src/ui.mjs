@@ -29,6 +29,9 @@ export const button = (text, action, { type = 'primary', glyph, id, extra = '', 
 export const status = order => `<span class="tag status-${order.status}">${esc(stageLabel(order.status))}</span>`;
 export const empty = (glyph, title, detail, next = '') => `<div class="empty">${icon(glyph, 28)}<h3>${esc(title)}</h3><p>${esc(detail)}</p>${next}</div>`;
 export const heading = (kicker, title, text = '') => `<div class="page-title">${label(kicker)}<h1>${esc(title)}</h1>${text ? `<p>${esc(text)}</p>` : ''}</div>`;
-export const lines = order => `<ul class="line-items">${order.lines.map(({ id, quantity }) => `<li><span>${quantity} × ${esc(product(id)?.name ?? 'Material')}</span><span>${money((product(id)?.price ?? 0) * quantity)}</span></li>`).join('')}</ul>`;
+export const lines = order => `<ul class="line-items">${order.lines.map(({ id, quantity }) => {
+  const item = product(id);
+  return `<li><span>${quantity} × ${esc(item?.romanName ?? 'Material')}<small>${esc(item?.brand)}${item?.name !== item?.romanName ? ` · ${esc(item.name)}` : ''} · ${esc(item?.spec)}</small></span><span>${money((item?.price ?? 0) * quantity)}</span></li>`;
+}).join('')}</ul>`;
 export const unitCount = cart => Object.values(cart).reduce((sum, value) => sum + value, 0);
 export const when = date => new Intl.DateTimeFormat('en-IN', { dateStyle:'medium', timeStyle:'short', timeZone:'Asia/Kolkata' }).format(new Date(date));

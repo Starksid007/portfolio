@@ -1,7 +1,8 @@
 import { config, destinations } from './config.mjs';
 import { createDemoService } from './service.mjs';
 import { cartDialog, catalogResults, locationDialog, orders, storefront } from './customer.mjs';
-import { dealerPage } from './dealer.mjs';
+import { dealerPage, stockDialog, updateStockPicker } from './dealer.mjs';
+import { stockOptions } from './catalog.mjs';
 import { attr, button, esc, icon, label, mark, unitCount } from './ui.mjs';
 
 const app = document.querySelector('#app');
@@ -45,14 +46,16 @@ function loginDialog(role, state) {
   return `${label(role === 'dealer' ? 'DEALER SIGN-IN' : 'CUSTOMER SIGN-IN')}<h2 id="dialog-title">${otpSent ? 'Enter the demo code' : 'Sign in with mobile'}</h2><p class="muted">${otpSent ? `Use ${config.demoOtp}. No SMS was sent.` : 'Use a fictional number. This form does not send SMS.'}</p><form id="login-form" data-role="${role}"><label class="field">${otpSent ? 'Verification code' : 'Mobile number (+91)'}<input name="${otpSent ? 'otp' : 'phone'}" ${otpSent ? 'maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code"' : `maxlength="10" pattern="[6-9][0-9]{9}" value="${attr(phone)}" placeholder="9000000000"`} inputmode="numeric" required autofocus></label><button type="submit" class="btn primary">${otpSent ? 'Verify & continue' : 'Get demo code'} ${icon('arrow',17)}</button></form>`;
 }
 
-function show(name, focus = true) {
+function show(name, focus = true, id) {
   const state = service.getSnapshot();
   if (!dialog.open) dialogTrigger = document.activeElement?.matches('[data-action]') ? { action:document.activeElement.dataset.action, id:document.activeElement.dataset.id } : null;
   openDialog = name;
   const content = name === 'location' ? locationDialog(state) : name === 'cart' ? cartDialog(state)
+    : name === 'stockEditor' ? stockDialog(id)
     : name === 'resetPrompt' ? `${label('DEMO DATA')}<h2 id="dialog-title">Reset this demo?</h2><p class="muted">This signs you out and clears orders, drafts and basket changes saved in this browser.</p><div class="buttons">${button('Keep data', 'close', { type:'secondary' })}${button('Reset demo', 'reset')}</div>`
     : loginDialog(name === 'dealerLogin' ? 'dealer' : 'customer', state);
   dialog.innerHTML = `<button class="x-button" type="button" data-action="close" aria-label="Close dialog">${icon('close')}</button>${content}<div class="dialog-feedback" role="alert"></div>`;
+  if (name === 'stockEditor') updateStockPicker(dialog.querySelector('#stock-form'), state, '', id);
   if (!dialog.open) dialog.showModal();
   if (focus) (dialog.querySelector('[autofocus], input:checked') ?? dialog.querySelector('.x-button')).focus();
 }
@@ -77,8 +80,8 @@ function updateCatalog() {
   document.querySelector('#catalog-results').innerHTML = catalogResults(service.getSnapshot(), filters);
 }
 function restoreAction(action, id, root = app) {
-  const find = name => [...root.querySelectorAll(`[data-action="${name}"]`)].find(node => node.dataset.id === id && node.getClientRects().length);
-  (find(action) ?? (action === 'subtract' ? find('add') : null))?.focus({ preventScroll:true });
+  const find = name => [...root.querySelectorAll(`[data-action="${name}"]`)].find(node => node.dataset.id === id && !node.disabled && node.getClientRects().length);
+  (find(action) ?? (action === 'subtract' ? find('add') : action === 'add' ? find('subtract') : null))?.focus({ preventScroll:true });
 }
 
 window.addEventListener('hashchange', () => { dismiss({ restoreFocus:false }); render(); window.scrollTo(0,0); document.querySelector('#main').focus({ preventScroll:true }); });
@@ -95,6 +98,7 @@ document.addEventListener('input', event => {
   if (event.target.id === 'material-search') { filters.search = event.target.value; updateCatalog(); }
 });
 document.addEventListener('change', event => {
+  if (event.target.matches('#stock-form select')) updateStockPicker(event.target.form, service.getSnapshot(), event.target.name);
   if (event.target.matches('#location-form input[name="site"]')) dialog.querySelector('#site-address').value = destinations.find(site => site.id === event.target.value).address;
 });
 
@@ -105,6 +109,7 @@ document.addEventListener('click', async event => {
   const { action, id, next } = node.dataset;
   try {
     if (action === 'close') return dismiss();
+    if (action === 'stockEditor') return show(action, true, id);
     if (['location','cart','resetPrompt'].includes(action)) return show(action);
     if (action.endsWith('Login')) { loginReturn = openDialog; otpSent = false; phone = ''; return show(action); }
     if (action === 'category') { filters.category = id; document.querySelectorAll('.filters button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.id === id))); return updateCatalog(); }
@@ -127,7 +132,7 @@ document.addEventListener('click', async event => {
       notify(`${selected} placed. No payment was taken.`);
       return;
     }
-    if (['advance','accept','decline','toggleShop','toggleSku','cancel','reset'].includes(action)) {
+    if (['advance','accept','decline','toggleShop','cancel','reset'].includes(action)) {
       await service.dispatch(action, { id, status:next });
       if (action === 'reset') { dismiss(); selected = null; filters.category = 'all'; filters.search = ''; }
       render(); restoreAction(action, id);
@@ -139,7 +144,7 @@ document.addEventListener('click', async event => {
 
 document.addEventListener('submit', async event => {
   const form = event.target;
-  if (!['login-form','location-form','application-form'].includes(form.id)) return;
+  if (!['login-form','location-form','application-form','stock-form'].includes(form.id)) return;
   event.preventDefault();
   const data = Object.fromEntries(new FormData(form));
   try {
@@ -149,6 +154,11 @@ document.addEventListener('submit', async event => {
       await service.dispatch('signIn', { role:form.dataset.role, phone, otp:data.otp });
       const backToCart = loginReturn === 'cart';
       dismiss(); render(); if (backToCart) show('cart'); else notify('Signed in for this demo.');
+    }
+    if (form.id === 'stock-form') {
+      if (!data.count?.trim() || !stockOptions(data).variants.some(item => item.id === data.sku)) throw new Error('Choose a catalog variant and enter its count.');
+      await service.dispatch('setStock', { id:data.sku, count:Number(data.count) });
+      dismiss(); render(); notify('Stock count saved.');
     }
     if (form.id === 'application-form') {
       await service.dispatch('saveApplication', { ...data, status:event.submitter?.value ?? 'submitted' });

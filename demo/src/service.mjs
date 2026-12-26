@@ -1,4 +1,5 @@
-import { catalog, config, destinations, product, shopLocation, stages } from './config.mjs';
+import { config, destinations, shopLocation, stages } from './config.mjs';
+import { initialStock, product, stockLimit, unitText } from './catalog.mjs';
 
 export function distanceKm(a, b) {
   const radians = value => value * Math.PI / 180;
@@ -12,9 +13,10 @@ export function quote(state, destination = state.destination, cart = state.cart)
   const lines = Object.entries(cart).flatMap(([id, quantity]) => product(id) && quantity > 0 ? [{ ...product(id), quantity }] : []);
   const materials = lines.reduce((total, row) => total + row.price * row.quantity, 0);
   const withinRange = distance - config.radiusKm <= 1e-9;
+  const short = lines.find(line => line.quantity > (dealer.stock[line.id] ?? 0));
   const reason = !withinRange ? `This site is outside the ${config.radiusKm} km demo delivery area.`
     : !dealer.open ? 'The demo dealer is currently paused.'
-    : lines.some(line => !dealer.stock[line.id]) ? 'The demo dealer cannot supply every item in this basket.' : '';
+    : short ? `The demo dealer cannot supply ${short.romanName}: ${dealer.stock[short.id] ?? 0} ${unitText(short.unit, dealer.stock[short.id] ?? 0)} available.` : '';
   return { distance, withinRange, lines, materials, fee: config.deliveryFee, reason, eligible: !reason };
 }
 
@@ -28,7 +30,7 @@ const fixtures = () => {
   };
   return {
     destination: destinations[0], cart: {}, customer: null, dealerSession: false, application: null, nextOrder: 1050,
-    dealer: { name: 'Kaveri Building Supplies', location: shopLocation, open: true, stock: Object.fromEntries(catalog.map(p => [p.id, true])) },
+    dealer: { name: 'Kaveri Building Supplies', location: shopLocation, open: true, stock: { ...initialStock } },
     orders: [order('SS-1048', 'finding', 0, [{ id: 'cement-opc', quantity: 12 }, { id: 'steel-fe', quantity: 6 }]),
       order('SS-1047', 'packed', 1, [{ id: 'sand-m', quantity: 16 }]),
       order('SS-1046', 'delivered', 0, [{ id: 'aac', quantity: 20 }])],
@@ -44,7 +46,10 @@ function apply(state, action, data) {
   switch (action) {
     case 'cart': {
       if (!product(data.id)) failure('Material not found.');
-      const count = Math.min(999, Math.max(0, (state.cart[data.id] ?? 0) + data.delta));
+      if (!Number.isSafeInteger(data.delta)) failure('Enter a whole basket quantity.');
+      const previous = state.cart[data.id] ?? 0;
+      const count = Math.min(stockLimit, Math.max(0, previous + data.delta));
+      if (count > previous && count > (state.dealer.stock[data.id] ?? 0)) failure('Not enough stock to add more of this item.');
       if (count) state.cart[data.id] = count; else delete state.cart[data.id];
       return count;
     }
@@ -78,6 +83,7 @@ function apply(state, action, data) {
       if (action === 'decline') order.declined = true;
       else {
         if (!current.eligible) failure(current.reason);
+        for (const line of current.lines) state.dealer.stock[line.id] -= line.quantity;
         order.dealerId = config.demoDealer;
         order.status = 'assigned';
         order.events.push(event(order.status));
@@ -100,9 +106,12 @@ function apply(state, action, data) {
       return;
     }
     case 'toggleShop': state.dealer.open = !state.dealer.open; return;
-    case 'toggleSku':
-      if (!product(data.id)) failure('Material not found.');
-      state.dealer.stock[data.id] = !state.dealer.stock[data.id]; return;
+    case 'setStock': {
+      if (!product(data.id)) failure('Choose a predefined catalog variant.');
+      if (!amount(data.count) || data.count > stockLimit) failure(`Enter a whole count between 0 and ${stockLimit}.`);
+      state.dealer.stock[data.id] = data.count;
+      return data.count;
+    }
     case 'saveApplication': {
       if (!state.dealerSession) failure('Sign in as a dealer to save this application.');
       if (state.application?.status === 'submitted') failure('The demo application is already under review.');
@@ -123,7 +132,7 @@ const point = value => record(value) && Number.isFinite(value.lat) && Math.abs(v
   && Number.isFinite(value.lon) && Math.abs(value.lon) <= 180;
 const site = value => point(value) && ['id', 'name', 'pin', 'address'].every(key => text(value[key]));
 const knownStatus = status => status === 'cancelled' || stages.some(([key]) => key === status);
-const quantity = value => amount(value) && value > 0 && value <= 999;
+const quantity = value => amount(value) && value > 0 && value <= stockLimit;
 
 function validSnapshot(value) {
   return record(value) && site(value.destination) && record(value.cart)
@@ -134,7 +143,7 @@ function validSnapshot(value) {
     && record(value.dealer) && text(value.dealer.name) && point(value.dealer.location)
     && text(value.dealer.location.name) && text(value.dealer.location.pin)
     && typeof value.dealer.open === 'boolean' && record(value.dealer.stock)
-    && catalog.every(item => typeof value.dealer.stock[item.id] === 'boolean')
+    && Object.entries(value.dealer.stock).every(([id, count]) => product(id) && amount(count) && count <= stockLimit)
     && Array.isArray(value.orders) && value.orders.every(order => record(order) && /^SS-\d+$/.test(order.id)
       && knownStatus(order.status) && site(order.destination) && amount(order.materials) && amount(order.fee)
       && Array.isArray(order.lines) && order.lines.every(line => record(line) && product(line.id) && quantity(line.quantity))
@@ -153,6 +162,12 @@ export function createDemoService(storage, events) {
     cachedRaw = raw;
     try {
       const snapshot = JSON.parse(raw);
+      if (record(snapshot?.dealer?.stock) && Object.values(snapshot.dealer.stock).some(count => typeof count === 'boolean')) {
+        for (const [id, count] of Object.entries(snapshot.dealer.stock)) {
+          if (typeof count === 'boolean' && product(id)) snapshot.dealer.stock[id] = count ? (initialStock[id] ?? 0) : 0;
+        }
+        snapshot.dealer.stock = { ...initialStock, ...snapshot.dealer.stock };
+      }
       state = validSnapshot(snapshot) ? snapshot : fixtures();
     } catch { state = fixtures(); }
   }
