@@ -1,0 +1,40 @@
+import { catalog, config, money, stages } from './config.mjs';
+import { quote } from './service.mjs';
+import { attr, button, empty, esc, heading, icon, label, lines, status } from './ui.mjs';
+
+const tabs = [ ['offers','inbox','Order offers','Offers'], ['fulfillment','truck','Fulfillment','Delivery'], ['inventory','box','Availability','Stock'], ['onboarding','shop','Register a shop','Register'] ];
+const offers = state => state.orders.filter(order => order.status === 'finding' && !order.declined && offerQuote(state, order).eligible);
+const assigned = state => state.orders.filter(order => order.dealerId === config.demoDealer);
+const offerQuote = (state, order) => quote(state, order.destination, Object.fromEntries(order.lines.map(item => [item.id, item.quantity])));
+
+export function dealerPage(state, page) {
+  return `<div class="dealer-shell"><aside class="dealer-nav"><div class="dealer-identity">${icon('shop', 22)}<div><strong>${esc(state.dealer.name)}</strong><small>${esc(state.dealer.location.name)} · ${esc(state.dealer.location.pin)}</small></div></div><nav class="dealer-links" aria-label="Dealer navigation">${tabs.map(([id, glyph, title, short]) => `<a href="#/dealer/${id}" ${page === id ? 'aria-current="page"' : ''}>${icon(glyph, 20)}<span class="dealer-tab-wide">${esc(title)}</span><span class="dealer-tab-phone">${esc(short)}</span>${id === 'offers' ? `<b class="nav-count" aria-hidden="true">${offers(state).length}</b><span class="sr">, ${offers(state).length} available</span>` : ''}</a>`).join('')}</nav></aside><div class="dealer-main">${({ offers:offerPage, fulfillment, inventory, onboarding })[page](state)}</div></div>`;
+}
+
+function offerPage(state) {
+  const incoming = offers(state);
+  const active = assigned(state).filter(order => order.status !== 'delivered');
+  return `<div class="dealer-banner"><div>${label('DEALER WORKSPACE')}<h1>Order desk</h1><p>${esc(state.dealer.name)} · ${config.radiusKm} km service radius</p></div><button class="shop-toggle" data-action="toggleShop" aria-pressed="${state.dealer.open}"><i class="${state.dealer.open ? 'on' : ''}"></i>${state.dealer.open ? 'Open for orders' : 'Orders paused'}</button></div>
+  <div class="dealer-metrics"><div><span>New offers</span><strong>${incoming.length}</strong></div><div><span>Active</span><strong>${active.length}</strong></div><div><span>Delivered</span><strong>${assigned(state).filter(order => order.status === 'delivered').length}</strong></div></div><section class="offer-section"><div class="section-top"><div>${label('LIVE DEMO INBOX')}<h2>Incoming offers</h2></div><span class="tag quiet">${incoming.length} available</span></div>
+  ${incoming.length ? incoming.map(order => `<article class="panel offer"><div class="section-top"><div><h3>${order.id}</h3><p class="muted">${icon('pin',16)} ${esc(order.destination.name)} · ${offerQuote(state, order).distance.toFixed(1)} km from shop</p></div><span class="tag good">New offer</span></div>${lines(order)}<div class="offer-bottom"><span><small>Collect for materials</small><strong>${money(order.materials)}</strong></span><div class="buttons">${button('Decline', 'decline', { type:'secondary', id:order.id })}${button('Accept order', 'accept', { id:order.id, glyph:'arrow' })}</div></div></article>`).join('') : empty('inbox', state.dealer.open ? 'No offers right now' : 'Your shop is paused', state.dealer.open ? 'A customer order within range will appear here.' : 'Open the shop to see eligible orders.')}</section>`;
+}
+
+function fulfillment(state) {
+  const orders = assigned(state);
+  return `${heading('DEALER / ORDERS', 'Fulfillment', 'Pack, dispatch and confirm delivery for the orders you accepted.')}${orders.length ? `<div class="offer-section">${orders.map(order => {
+    const next = stages[stages.findIndex(([key]) => key === order.status) + 1]?.[0];
+    return `<article class="panel offer"><div class="section-top"><h3>${order.id}</h3>${status(order)}</div><div class="assigned-site"><strong>${esc(order.name)}</strong><span>${esc(order.destination.address)}</span></div>${lines(order)}<div class="offer-bottom"><span><small>${order.status === 'delivered' ? 'Materials collected (demo)' : 'Collect at delivery'}</small><strong>${money(order.materials)}</strong></span>${next ? button({ packed:'Mark packed', out:'Mark out for delivery', delivered:'Confirm delivery & collection' }[next], 'advance', { id:order.id, glyph:'check', extra:`data-next="${next}"` }) : ''}</div></article>`;
+  }).join('')}</div>` : empty('box', 'Nothing to fulfill yet', 'Accept an offer to see it here.')}`;
+}
+
+function inventory(state) {
+  return `${heading('DEALER / INVENTORY', 'Material availability', 'Your shop only receives offers it can fulfill in full.')}<div class="panel inventory">${catalog.map(item => `<div><span><strong>${esc(item.name)}</strong><small>${esc(item.brand)} · ${esc(item.spec)}</small></span>${button(state.dealer.stock[item.id] ? 'Available' : 'Unavailable', 'toggleSku', { type:state.dealer.stock[item.id] ? 'stock good' : 'stock quiet', id:item.id, extra:`aria-pressed="${state.dealer.stock[item.id]}" aria-label="Availability for ${attr(item.name)}"` })}</div>`).join('')}</div>`;
+}
+
+function onboarding(state) {
+  const application = state.application ?? {};
+  if (!state.dealerSession) return `${heading('DEALER / ONBOARDING', 'Register your shop', 'Add your shop’s details and dispatch location for verification.')}${empty('shop', 'Start with mobile sign-in', 'Use a fictional number and demo OTP. No SMS will be sent.', button('Sign in as a dealer', 'dealerLogin', { glyph:'arrow' }))}`;
+  if (application.status === 'submitted') return `${heading('DEALER / ONBOARDING', 'Shop application', 'Track your registration before you start receiving orders.')}<div class="panel application-status"><span class="tag good">Submitted for review</span><h2>${esc(application.name)}</h2><p>${esc(application.address)} · ${esc(application.pin)}</p><p class="muted">Your new shop is not active yet. The sample shop in Order Desk is separate and stays available for the demo.</p></div>`;
+  const input = (key, title, placeholder = '', extra = '') => `<label class="field">${esc(title)}<input name="${key}" value="${attr(application[key])}" placeholder="${attr(placeholder)}" maxlength="120" ${extra}></label>`;
+  return `${heading('DEALER / ONBOARDING', 'Register your shop', `Your verified dispatch location is the center of your ${config.radiusKm} km service area.`)}<form id="application-form" class="panel form-panel"><div class="section-top"><h2>Business details</h2>${application.status ? '<span class="tag quiet">Draft saved</span>' : ''}</div><p class="muted">Use fictional details for this demo.</p><div class="form-grid">${input('name', 'Shop name', 'Example Building Supplies', 'required')}${input('contact', 'Contact name', 'Demo owner', 'required')}</div><h3>Dispatch location</h3>${input('address', 'Dispatch address', 'Plot 12, Banashankari', 'required')}<div class="form-grid">${input('pin', 'PIN code', '560085', 'required inputmode="numeric" pattern="[0-9]{6}"')}${input('hours', 'Delivery hours', '9:00 am to 6:00 pm', 'required')}${input('lat', 'Map pin latitude', '12.925', 'required type="number" step="any" min="-90" max="90"')}${input('lon', 'Map pin longitude', '77.551', 'required type="number" step="any" min="-180" max="180"')}</div>${input('capacity','Delivery capacity', 'Mini truck, up to 1 tonne', 'required')}<label class="check-line"><input type="checkbox" name="terms" required ${application.terms ? 'checked' : ''}>I agree to the demo marketplace terms and verification of my dispatch location.</label><div class="buttons"><button class="btn secondary" name="intent" value="draft" formnovalidate>Save draft</button><button class="btn primary" name="intent" value="submitted">Submit application ${icon('arrow', 17)}</button></div></form>`;
+}
